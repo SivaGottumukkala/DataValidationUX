@@ -1,0 +1,201 @@
+========================================================================================================================
+VALIDATION REPORT: HOME HARDWARE DETENTION ANALYSIS MTD
+========================================================================================================================
+
+[FILE INFORMATION]
+------------------------------------------------------------------------------------------------------------------------
+Report File: Home_Hardware_Tabular_20260729_184941.xlsx
+Report Size: 87 KB
+Generated: 2026-07-29
+Location: C:/MyProjects/DataValidationUX/backend/
+
+[SOURCE FILES]
+------------------------------------------------------------------------------------------------------------------------
+Source: Src_Home_Hardware_Detention_Analysis_MTD_Report.xlsx
+Target: PBI_Home Hardware Detention Analysis MTD Report.xlsx
+
+
+========================================================================================================================
+1. ROW COMPARISON SUMMARY
+========================================================================================================================
+
+              Sheet Name  Source Rows  Target Rows  Compared  Identical  Different Data  Missing  Extra
+ MTD Completed Shipments          158          158       158         93              65        0      0
+   MTD Completed Summary            8            8         8          3               5        0      0
+MTD Incomplete Shipments           67           77        67          0              67        0     10
+
+[KEY METRICS] KEY METRICS:
+------------------------------------------------------------------------------------------------------------------------
+
+MTD Completed Shipments:
+  - Source Rows: 158
+  - Target Rows: 158
+  - Rows Compared: 158
+  - Identical Rows: 93 (58.9%)
+  - Rows with Differences: 65 (41.1%)
+
+MTD Completed Summary:
+  - Source Rows: 8
+  - Target Rows: 8
+  - Rows Compared: 8
+  - Identical Rows: 3 (37.5%)
+  - Rows with Differences: 5 (62.5%)
+
+MTD Incomplete Shipments:
+  - Source Rows: 67
+  - Target Rows: 77
+  - Rows Compared: 67
+  - Identical Rows: 0 (0.0%)
+  - Rows with Differences: 67 (100.0%)
+  - Extra Rows in Target: 10
+
+
+========================================================================================================================
+2. SMART COLUMN MATCHING ANALYSIS
+========================================================================================================================
+
+              Sheet Name  Source Cols  Target Cols  Exact Match  Warning Match  Truly Missing  Extra  Unnamed: 7
+ MTD Completed Shipments           18           18           16              2              0      0         NaN
+   MTD Completed Summary            6            6            6              0              0      0         NaN
+MTD Incomplete Shipments           18           18           16              2              0      0         NaN
+
+[DETAILS] COLUMN MATCHING DETAILS:
+------------------------------------------------------------------------------------------------------------------------
+
+MTD Completed Shipments:
+  - Exact Match: 16 columns
+  - Warning Match: 2 columns (case/space differences)
+  - Total Matched: 18/18 (100.0%)
+
+MTD Completed Summary:
+  - Exact Match: 6 columns
+  - Total Matched: 6/6 (100.0%)
+
+MTD Incomplete Shipments:
+  - Exact Match: 16 columns
+  - Warning Match: 2 columns (case/space differences)
+  - Total Matched: 18/18 (100.0%)
+
+
+========================================================================================================================
+3. COLUMN WARNINGS (Space/Case Differences)
+========================================================================================================================
+
+              Unnamed: 0                 Unnamed: 1                  Unnamed: 2      Unnamed: 3  Unnamed: 4  Unnamed: 5  Unnamed: 6  Unnamed: 7
+              Sheet Name              Source Column               Target Column  Warning Reason         NaN         NaN         NaN         NaN
+ MTD Completed Shipments                     BOL No                      Bol No case difference         NaN         NaN         NaN         NaN
+ MTD Completed Shipments Occurrence Start Date/Time Occurrence Start Date/ Time    extra spaces         NaN         NaN         NaN         NaN
+MTD Incomplete Shipments                     BOL No                      Bol No case difference         NaN         NaN         NaN         NaN
+MTD Incomplete Shipments Occurrence Start Date/Time Occurrence Start Date/ Time    extra spaces         NaN         NaN         NaN         NaN
+
+[WARNING] WARNING DETAILS:
+------------------------------------------------------------------------------------------------------------------------
+
+1. MTD Completed Shipments
+   Source Column: "BOL No"
+   Target Column: "Bol No"
+   Issue: case difference
+   Status: MATCHED (data compared correctly)
+
+2. MTD Completed Shipments
+   Source Column: "Occurrence Start Date/Time"
+   Target Column: "Occurrence Start Date/ Time"
+   Issue: extra spaces
+   Status: MATCHED (data compared correctly)
+
+3. MTD Incomplete Shipments
+   Source Column: "BOL No"
+   Target Column: "Bol No"
+   Issue: case difference
+   Status: MATCHED (data compared correctly)
+
+4. MTD Incomplete Shipments
+   Source Column: "Occurrence Start Date/Time"
+   Target Column: "Occurrence Start Date/ Time"
+   Issue: extra spaces
+   Status: MATCHED (data compared correctly)
+
+
+========================================================================================================================
+4. TRULY MISSING COLUMNS
+========================================================================================================================
+
+                                              TRULY MISSING COLUMNS  Unnamed: 1  Unnamed: 2  Unnamed: 3  Unnamed: 4  Unnamed: 5  Unnamed: 6  Unnamed: 7
+                                                                NaN         NaN         NaN         NaN         NaN         NaN         NaN         NaN
+No truly missing columns! All columns matched (some with warnings).         NaN         NaN         NaN         NaN         NaN         NaN         NaN
+
+
+========================================================================================================================
+5. DATA QUALITY INSIGHTS
+========================================================================================================================
+
+[METRIC] MTD Completed Shipments:
+  - Match Quality: 58.9% of rows are identical
+  - Issue: 65 rows (41.1%) have data value differences
+  - Recommendation: Review the 65 rows with differences
+
+[METRIC] MTD Completed Summary:
+  - Match Quality: 37.5% of rows are identical
+  - Issue: 5 rows (62.5%) have data value differences
+  - Recommendation: Small dataset - review all 8 rows
+
+[METRIC] MTD Incomplete Shipments:
+  - Match Quality: 0% identical (all rows different)
+  - Issue: Target has 10 EXTRA rows (77 vs 67)
+  - Recommendation: Investigate why target has 10 additional rows
+
+
+========================================================================================================================
+6. SHEET STRUCTURE IN REPORT
+========================================================================================================================
+
+Total Sheets in Report: 10
+
+Sheet Organization:
+  1. OVERVIEW - Complete summary with all tables
+
+  2. MTD Completed Shipme:
+     - MTD Completed Shipme_Src (SOURCE DATA)
+
+  3. MTD Completed Summar:
+     - MTD Completed Summar_Src (SOURCE DATA)
+
+  4. MTD Incomplete Shipm:
+     - MTD Incomplete Shipm_Src (SOURCE DATA)
+
+
+========================================================================================================================
+7. SUMMARY & RECOMMENDATIONS
+========================================================================================================================
+
+[OK] STRENGTHS:
+  - All columns matched perfectly
+  - No truly missing columns
+  - Source and target have same structure
+  - All data is comparable
+
+[WARNING] AREAS TO REVIEW:
+  - MTD Incomplete Shipments: Target has 10 extra rows
+  - 65 rows in MTD Completed Shipments have data differences
+  - 5 rows in MTD Completed Summary have data differences
+  - All differences are highlighted in yellow
+
+[CONFIG] COLUMN FORMATTING:
+  - "BOL No" vs "Bol No" - Case difference (handled)
+  - "Occurrence Start Date/Time" vs "Occurrence Start Date/ Time"
+    Space difference (handled automatically)
+
+[NEXT STEPS] NEXT STEPS:
+  1. Open Comparison sheets to see row-by-row differences
+  2. Yellow-highlighted cells show exact data mismatches
+  3. Investigate 10 extra rows in MTD Incomplete Shipments
+  4. Review data quality issues
+
+
+========================================================================================================================
+REPORT GENERATION COMPLETE
+========================================================================================================================
+
+File: Home_Hardware_Tabular_20260729_184941.xlsx
+Location: C:/MyProjects/DataValidationUX/backend/
+

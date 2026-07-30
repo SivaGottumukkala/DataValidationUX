@@ -1,0 +1,4 @@
+employee_id,first_name,last_name,department,salary
+101,Alice,Johnson,Engineering,95000
+102,Bob,Smith,Marketing,78000
+103,Charlie,Brown,Sales,80000

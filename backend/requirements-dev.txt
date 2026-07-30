@@ -1,0 +1,24 @@
+# Testing - Compatible versions for mcp and pyplaykit
+pytest==9.1.1  # Required by pyplaykit
+pytest-asyncio==0.25.2  # Compatible with pytest 9.x
+pytest-cov==7.1.0  # Required by pyplaykit
+pytest-mock==3.14.0
+pytest-watch==4.2.0
+httpx==0.27.2  # Required by mcp 1.28.0 (>=0.27.1)
+faker==30.8.2
+
+# Code Quality
+black==24.10.0
+flake8==7.1.1
+pylint==3.3.2
+mypy==1.13.0
+isort==5.13.2
+bandit==1.7.10
+
+# Pre-commit hooks
+pre-commit==4.0.1
+
+# Type stubs
+types-requests==2.32.0.20241016
+types-redis==4.6.0.20241004
+pandas-stubs==2.2.2.240909

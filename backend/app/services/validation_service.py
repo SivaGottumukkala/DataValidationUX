@@ -1,0 +1,844 @@
+"""
+Validation Service
+Service layer for managing validation jobs and integrating with CLI scripts
+"""
+
+import asyncio
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Optional, Dict, Any, List
+import uuid
+import os
+import pandas as pd
+
+from app.models.validation_models import (
+    JobStatusResponse,
+    JobResultResponse,
+    JobHistoryItem,
+    ValidationMetrics,
+    SheetResult,
+)
+from app.services.cli_integration import CLIIntegration
+
+
+class ValidationService:
+    """Service for managing validation jobs"""
+
+    def __init__(self):
+        """Initialize validation service"""
+        # Get absolute path relative to backend directory
+        self.backend_dir = Path(__file__).parent.parent.parent
+        self.jobs_dir = self.backend_dir / "jobs_data"
+        self.jobs_dir.mkdir(exist_ok=True)
+        self.upload_dir = self.backend_dir / "temp_uploads"
+        self.upload_dir.mkdir(exist_ok=True)
+
+        self.jobs: Dict[str, Dict[str, Any]] = {}
+        self.cli = CLIIntegration()
+        self._load_jobs()
+
+    def _load_jobs(self):
+        """Load existing jobs from disk"""
+        if self.jobs_dir.exists():
+            for job_file in self.jobs_dir.glob("*.json"):
+                try:
+                    with open(job_file, 'r') as f:
+                        job_data = json.load(f)
+                        self.jobs[job_data['job_id']] = job_data
+                except Exception as e:
+                    print(f"Error loading job {job_file}: {e}")
+
+    def _save_job(self, job_id: str):
+        """Save job data to disk"""
+        job_file = self.jobs_dir / f"{job_id}.json"
+        with open(job_file, 'w') as f:
+            json.dump(self.jobs[job_id], f, default=str)
+
+    async def validate_excel_single(
+        self,
+        job_id: str,
+        source_path: str,
+        target_path: str,
+        output_name: str,
+        key_column: Optional[str] = None,
+        validation_type: str = 'excel-single',
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """
+        Start Excel/CSV single file validation job
+
+        Args:
+            validation_type: Type of validation ('excel-single' or 'csv-single')
+            metadata: Optional metadata (category, dev_cycle, developer, qa, business_user)
+        """
+        # Create job record
+        self.jobs[job_id] = {
+            'job_id': job_id,
+            'type': validation_type,
+            'status': 'queued',
+            'progress': 0,
+            'message': 'Job queued',
+            'source_path': source_path,
+            'target_path': target_path,
+            'output_name': output_name,
+            'key_column': key_column,
+            'metadata': metadata or {},
+            'created_at': datetime.now(),
+            'updated_at': datetime.now(),
+        }
+        self._save_job(job_id)
+
+        # Run validation in background
+        asyncio.create_task(self._run_excel_single_validation(job_id))
+
+    async def validate_excel_batch(
+        self,
+        job_id: str,
+        folder_path: str,
+        pattern: Optional[str] = None,
+        validation_type: str = 'excel-batch',
+    ) -> int:
+        """
+        Start Excel/CSV batch validation job
+        Returns number of pairs detected
+
+        Args:
+            validation_type: Type of validation ('excel-batch' or 'csv-batch')
+        """
+        # Create job record
+        self.jobs[job_id] = {
+            'job_id': job_id,
+            'type': validation_type,
+            'status': 'queued',
+            'progress': 0,
+            'message': 'Job queued',
+            'folder_path': folder_path,
+            'pattern': pattern,
+            'created_at': datetime.now(),
+            'updated_at': datetime.now(),
+        }
+        self._save_job(job_id)
+
+        # Run in background
+        asyncio.create_task(self._run_excel_batch_validation(job_id))
+
+        return 0  # Will be updated when job runs
+
+    async def validate_pdf_single(
+        self,
+        job_id: str,
+        source_path: str,
+        target_path: str,
+        output_name: str,
+    ) -> None:
+        """Start PDF single file validation job"""
+        self.jobs[job_id] = {
+            'job_id': job_id,
+            'type': 'pdf-single',
+            'status': 'queued',
+            'progress': 0,
+            'message': 'Job queued',
+            'source_path': source_path,
+            'target_path': target_path,
+            'output_name': output_name,
+            'created_at': datetime.now(),
+            'updated_at': datetime.now(),
+        }
+        self._save_job(job_id)
+
+        # Run in background
+        asyncio.create_task(self._run_pdf_single_validation(job_id))
+
+    async def validate_pdf_batch(
+        self,
+        job_id: str,
+        folder_path: str,
+        pattern: Optional[str] = None,
+    ) -> int:
+        """Start PDF batch validation job"""
+        self.jobs[job_id] = {
+            'job_id': job_id,
+            'type': 'pdf-batch',
+            'status': 'queued',
+            'progress': 0,
+            'message': 'Job queued',
+            'folder_path': folder_path,
+            'pattern': pattern,
+            'created_at': datetime.now(),
+            'updated_at': datetime.now(),
+        }
+        self._save_job(job_id)
+
+        # Run in background
+        asyncio.create_task(self._run_pdf_batch_validation(job_id))
+
+        return 0  # Will be updated when job runs
+
+    def _aggregate_batch_results(self, job: Dict[str, Any]) -> Dict[str, Any]:
+        """Aggregate results from batch validation"""
+        batch_results = job.get('batch_results', [])
+
+        # Initialize aggregated metrics
+        total_sheets = 0
+        total_rows = 0
+        total_identical = 0
+        total_different = 0
+        total_missing_cols = 0
+        total_extra_cols = 0
+        all_sheet_results = []
+
+        # Aggregate from all successful pairs
+        for pair in batch_results:
+            if pair.get('success') and pair.get('results'):
+                pair_results = pair['results']
+                total_sheets += pair_results.get('sheets_validated', 0)
+                total_rows += pair_results.get('total_rows', 0)
+                total_identical += pair_results.get('identical_rows', 0)
+                total_different += pair_results.get('different_rows', 0)
+                total_missing_cols += pair_results.get('missing_columns', 0)
+                total_extra_cols += pair_results.get('extra_columns', 0)
+
+                # Add sheet results with pair context
+                for sheet in pair_results.get('sheet_results', []):
+                    sheet_copy = sheet.copy()
+                    # Clean up report name: remove leading underscore, replace underscores with spaces, title case
+                    report_name = pair.get('report_name', 'Unknown')
+                    if report_name.startswith('_'):
+                        report_name = report_name[1:]  # Remove leading underscore
+                    report_name = report_name.replace('_', ' ')  # Replace underscores with spaces
+                    sheet_copy['pair_name'] = report_name
+                    all_sheet_results.append(sheet_copy)
+
+        # Calculate overall match percentage
+        match_pct = (total_identical / total_rows * 100) if total_rows > 0 else 0.0
+
+        return {
+            'sheets_validated': total_sheets,
+            'total_rows': total_rows,
+            'identical_rows': total_identical,
+            'different_rows': total_different,
+            'match_percentage': match_pct,
+            'missing_columns': total_missing_cols,
+            'extra_columns': total_extra_cols,
+            'sheet_results': all_sheet_results,
+            'defect_summary': None,  # Batch doesn't have single defect summary
+        }
+
+    async def get_job_status(self, job_id: str) -> JobStatusResponse:
+        """Get current status of a job"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+        return JobStatusResponse(
+            job_id=job['job_id'],
+            status=job['status'],
+            progress=job['progress'],
+            message=job['message'],
+            created_at=job['created_at'],
+            updated_at=job['updated_at'],
+            error=job.get('error'),
+        )
+
+    async def get_job_result(self, job_id: str) -> JobResultResponse:
+        """Get results of a completed job"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+
+        if job['status'] != 'completed':
+            raise ValueError(f"Job {job_id} is not completed yet")
+
+        # Handle batch jobs differently
+        if job['type'] in ['excel-batch', 'pdf-batch']:
+            # Aggregate results from all batch pairs
+            results = self._aggregate_batch_results(job)
+        else:
+            # Extract results from single validation job
+            results = job.get('results', {})
+
+        # Build ValidationMetrics from results
+        metrics = ValidationMetrics(
+            sheets_validated=results.get('sheets_validated', 0),
+            total_rows=results.get('total_rows', 0),
+            identical_rows=results.get('identical_rows', 0),
+            different_rows=results.get('different_rows', 0),
+            match_percentage=results.get('match_percentage', 0.0),
+            missing_columns=results.get('missing_columns', 0),
+            extra_columns=results.get('extra_columns', 0),
+        )
+
+        # Build sheet results
+        sheet_results = []
+        for sheet in results.get('sheet_results', []):
+            from app.models.validation_models import RowDifference
+
+            # Build sample differences
+            sample_diffs = []
+            for diff in sheet.get('sample_differences', []):
+                sample_diffs.append(RowDifference(
+                    row_number=diff.get('row_number', 0),
+                    column=diff.get('column', ''),
+                    source_value=diff.get('source_value', ''),
+                    target_value=diff.get('target_value', ''),
+                    difference_type=diff.get('difference_type', 'data_diff')
+                ))
+
+            sheet_results.append(SheetResult(
+                name=sheet.get('name', ''),
+                pair_name=sheet.get('pair_name'),  # Include pair_name for batch validation grouping
+                source_rows=sheet.get('source_rows', 0),
+                target_rows=sheet.get('target_rows', 0),
+                identical_rows=sheet.get('identical_rows', 0),
+                different_rows=sheet.get('different_rows', 0),
+                match_percentage=sheet.get('match_percentage', 0.0),
+                missing_columns=sheet.get('missing_columns', []),
+                extra_columns=sheet.get('extra_columns', []),
+                source_cols=sheet.get('source_cols', 0),
+                target_cols=sheet.get('target_cols', 0),
+                exact_match_cols=sheet.get('exact_match_cols', 0),
+                warning_match_cols=sheet.get('warning_match_cols', 0),
+                missing_rows=sheet.get('missing_rows', 0),
+                extra_rows=sheet.get('extra_rows', 0),
+                sample_differences=sample_diffs,
+            ))
+
+        return JobResultResponse(
+            job_id=job_id,
+            status='completed',
+            validation_type=job['type'],
+            metrics=metrics,
+            sheet_results=sheet_results,
+            report_path=job.get('report_path', ''),
+            report_filename=job.get('report_filename', ''),
+            created_at=job['created_at'],
+            completed_at=job.get('completed_at'),
+            duration_seconds=job.get('duration_seconds'),
+        )
+
+    async def get_batch_report_path(self, job_id: str, report_name: str) -> str:
+        """Get the file path of a specific batch report"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+
+        if job['type'] not in ['excel-batch', 'pdf-batch']:
+            raise ValueError(f"Job {job_id} is not a batch validation")
+
+        # Find the specific report in batch_results
+        batch_results = job.get('batch_results', [])
+
+        # Clean up the report name for comparison (remove underscores, spaces)
+        clean_search_name = report_name.replace('_', ' ').replace('-', ' ').lower().strip()
+
+        for result in batch_results:
+            result_name = result.get('report_name', '')
+            # Clean the stored name too
+            if result_name.startswith('_'):
+                result_name = result_name[1:]
+            clean_result_name = result_name.replace('_', ' ').replace('-', ' ').lower().strip()
+
+            if clean_result_name == clean_search_name:
+                if result.get('success') and result.get('output_file'):
+                    report_file = result['output_file']
+                    # Construct full path
+                    if not os.path.isabs(report_file):
+                        job_dir = self.upload_dir / job_id
+                        report_file = str(job_dir / report_file)
+                    return report_file
+                else:
+                    raise ValueError(f"Report '{report_name}' validation failed")
+
+        raise ValueError(f"Report '{report_name}' not found in batch results")
+
+    async def get_job_report_path(self, job_id: str) -> str:
+        """Get the file path of the generated report"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+
+        if 'report_path' not in job:
+            raise ValueError(f"Report not available for job {job_id}")
+
+        # The report_path might be just filename or relative path
+        # Need to construct full path from job directory
+        report_path = job['report_path']
+
+        # If it's just a filename, prepend the job directory
+        if not os.path.isabs(report_path):
+            job_dir = self.upload_dir / job_id
+            report_path = str(job_dir / report_path)
+
+        return report_path
+
+    async def get_job_history(self, limit: int = 50) -> List[JobHistoryItem]:
+        """Get recent job history"""
+        # Sort by created_at, handling both datetime and string formats
+        def get_created_at(job):
+            created_at = job.get('created_at')
+            if isinstance(created_at, str):
+                try:
+                    return datetime.fromisoformat(created_at)
+                except (ValueError, TypeError):
+                    return datetime.min
+            elif isinstance(created_at, datetime):
+                return created_at
+            else:
+                return datetime.min
+
+        jobs_list = sorted(
+            self.jobs.values(),
+            key=get_created_at,
+            reverse=True
+        )[:limit]
+
+        return [
+            JobHistoryItem(
+                job_id=job['job_id'],
+                status=job['status'],
+                validation_type=job['type'],
+                created_at=job['created_at'],
+                completed_at=job.get('completed_at'),
+                match_percentage=job.get('results', {}).get('match_percentage') if job.get('results') else None,
+                sheets_validated=job.get('results', {}).get('sheets_validated') if job.get('results') else None,
+                report_filename=job.get('report_filename'),
+                source_filename=os.path.basename(job.get('source_path', '')) if job.get('source_path') else None,
+                target_filename=os.path.basename(job.get('target_path', '')) if job.get('target_path') else None,
+            )
+            for job in jobs_list
+        ]
+
+    async def cancel_job(self, job_id: str) -> None:
+        """Cancel a running job"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+
+        if job['status'] in ['completed', 'failed', 'cancelled']:
+            raise ValueError(f"Cannot cancel job {job_id} with status {job['status']}")
+
+        job['status'] = 'cancelled'
+        job['message'] = 'Job cancelled by user'
+        job['updated_at'] = datetime.now()
+        self._save_job(job_id)
+
+    async def get_statistics(self) -> Dict[str, Any]:
+        """Get validation statistics (daily, weekly, monthly)"""
+        from datetime import timedelta
+
+        now = datetime.now()
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_ago = today - timedelta(days=7)
+        month_ago = today - timedelta(days=30)
+
+        stats = {
+            'daily': {'files': 0, 'jobs': 0, 'success': 0, 'failed': 0, 'details': []},
+            'weekly': {'files': 0, 'jobs': 0, 'success': 0, 'failed': 0, 'details': []},
+            'monthly': {'files': 0, 'jobs': 0, 'success': 0, 'failed': 0, 'details': []},
+            'total': {'files': 0, 'jobs': 0, 'success': 0, 'failed': 0},
+            'by_type': {
+                'excel-single': 0,
+                'excel-batch': 0,
+                'csv-single': 0,
+                'csv-batch': 0,
+                'pdf-single': 0,
+                'pdf-batch': 0,
+            }
+        }
+
+        for job_id, job in self.jobs.items():
+            created_at = job.get('created_at')
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at)
+
+            job_type = job.get('type', 'unknown')
+            status = job.get('status', 'unknown')
+
+            # Count files processed (2 for single, pairs_detected for batch)
+            files_count = 2  # Default for single
+            if 'batch' in job_type:
+                files_count = job.get('pairs_detected', 0) * 2
+
+            # Total stats
+            stats['total']['jobs'] += 1
+            stats['total']['files'] += files_count
+            if status == 'completed':
+                stats['total']['success'] += 1
+            elif status == 'failed':
+                stats['total']['failed'] += 1
+
+            # By type
+            if job_type in stats['by_type']:
+                stats['by_type'][job_type] += 1
+
+            # Create job detail entry
+            # For batch jobs, show pair information instead of individual files
+            if 'batch' in job_type:
+                pairs_count = job.get('pairs_detected', 0)
+                source_file = f"Batch: {pairs_count} pair(s)"
+                target_file = f"{files_count} files total"
+            else:
+                source_file = os.path.basename(job.get('source_path', '')) if job.get('source_path') else 'Unknown'
+                target_file = os.path.basename(job.get('target_path', '')) if job.get('target_path') else 'Unknown'
+
+            job_detail = {
+                'job_id': job_id,
+                'type': job_type,
+                'status': status,
+                'source_file': source_file,
+                'target_file': target_file,
+                'created_at': created_at.isoformat() if created_at else None,
+                'weekday': created_at.strftime('%A') if created_at else None,
+                'date': created_at.strftime('%Y-%m-%d') if created_at else None,
+                'time': created_at.strftime('%H:%M:%S') if created_at else None,
+                'month': created_at.strftime('%B %Y') if created_at else None,
+                'files_count': files_count,
+                'pairs_count': job.get('pairs_detected', 0) if 'batch' in job_type else None,
+                'metadata': job.get('metadata', {}),
+            }
+
+            # Time-based stats
+            if created_at >= today:
+                stats['daily']['jobs'] += 1
+                stats['daily']['files'] += files_count
+                if status == 'completed':
+                    stats['daily']['success'] += 1
+                elif status == 'failed':
+                    stats['daily']['failed'] += 1
+                stats['daily']['details'].append(job_detail)
+
+            if created_at >= week_ago:
+                stats['weekly']['jobs'] += 1
+                stats['weekly']['files'] += files_count
+                if status == 'completed':
+                    stats['weekly']['success'] += 1
+                elif status == 'failed':
+                    stats['weekly']['failed'] += 1
+                stats['weekly']['details'].append(job_detail)
+
+            if created_at >= month_ago:
+                stats['monthly']['jobs'] += 1
+                stats['monthly']['files'] += files_count
+                if status == 'completed':
+                    stats['monthly']['success'] += 1
+                elif status == 'failed':
+                    stats['monthly']['failed'] += 1
+                stats['monthly']['details'].append(job_detail)
+
+        # Sort details by created_at (newest first)
+        stats['daily']['details'].sort(key=lambda x: x['created_at'] or '', reverse=True)
+        stats['weekly']['details'].sort(key=lambda x: x['created_at'] or '', reverse=True)
+        stats['monthly']['details'].sort(key=lambda x: x['created_at'] or '', reverse=True)
+
+        return stats
+
+    # ========================================================================
+    # Background Task Methods
+    # ========================================================================
+
+    async def _run_excel_single_validation(self, job_id: str):
+        """Background task to run Excel single validation"""
+        try:
+            job = self.jobs[job_id]
+            print(f"✓ Starting validation job {job_id}")
+
+            # Update status to processing
+            job['status'] = 'processing'
+            job['progress'] = 10
+            job['message'] = 'Starting validation...'
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+            print(f"✓ Job {job_id} status set to processing")
+
+            # Change to job directory
+            job_dir = self.upload_dir / job_id
+            original_dir = os.getcwd()
+            os.chdir(str(job_dir))
+            print(f"✓ Changed to job directory: {job_dir}")
+
+            try:
+                # Update progress
+                job['progress'] = 30
+                job['message'] = 'Running validation...'
+                self._save_job(job_id)
+                print(f"✓ Calling CLI validation for {job['source_path']} and {job['target_path']}")
+
+                # Run CLI validation with timeout (10 minutes max)
+                try:
+                    result = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self.cli.run_excel_single_validation,
+                            job['source_path'],
+                            job['target_path'],
+                            job['output_name'],
+                            job.get('key_column'),
+                            job.get('metadata', {}),
+                        ),
+                        timeout=600.0  # 10 minutes
+                    )
+                    print(f"✓ CLI validation returned: {result.get('success', False)}")
+                except asyncio.TimeoutError:
+                    raise Exception("Validation timed out after 10 minutes. Files may be too large or complex.")
+
+                if result['success']:
+                    # Update job with results
+                    job['status'] = 'completed'
+                    job['progress'] = 100
+                    job['message'] = 'Validation completed successfully'
+                    job['report_path'] = result['report_path']
+                    job['report_filename'] = os.path.basename(result['report_path'])
+                    job['results'] = result['results']
+                    job['completed_at'] = datetime.now()
+
+                    # Calculate duration
+                    duration = (job['completed_at'] - job['created_at']).total_seconds()
+                    job['duration_seconds'] = duration
+
+                else:
+                    # Validation failed
+                    job['status'] = 'failed'
+                    job['progress'] = 0
+                    job['message'] = 'Validation failed'
+                    job['error'] = result.get('error', 'Unknown error')
+
+            finally:
+                # Change back to original directory
+                os.chdir(original_dir)
+
+        except MemoryError as e:
+            job['status'] = 'failed'
+            job['progress'] = 0
+            job['message'] = 'Out of memory'
+            job['error'] = 'Files are too large - system ran out of memory. Please try with smaller files or use the large-scale validation feature for files over 100MB.'
+            print(f"❌ Memory error in job {job_id}: {e}")
+        except FileNotFoundError as e:
+            job['status'] = 'failed'
+            job['progress'] = 0
+            job['message'] = 'File not found'
+            job['error'] = f'Could not find one or both files. They may have been moved or deleted. Error: {str(e)}'
+            print(f"❌ File not found in job {job_id}: {e}")
+        except PermissionError as e:
+            job['status'] = 'failed'
+            job['progress'] = 0
+            job['message'] = 'Permission denied'
+            job['error'] = f'Cannot access files due to permission restrictions. Ensure files are not open in another program. Error: {str(e)}'
+            print(f"❌ Permission error in job {job_id}: {e}")
+        except pd.errors.ParserError as e:
+            job['status'] = 'failed'
+            job['progress'] = 0
+            job['message'] = 'File parsing error'
+            job['error'] = f'Cannot parse files - they may be corrupted or have invalid formatting. Please verify files are valid Excel/CSV documents. Error: {str(e)}'
+            print(f"❌ Parser error in job {job_id}: {e}")
+        except Exception as e:
+            job['status'] = 'failed'
+            job['progress'] = 0
+            error_msg = str(e)
+
+            # Provide specific error messages based on error type
+            if "corrupt" in error_msg.lower() or "invalid" in error_msg.lower():
+                job['message'] = 'Corrupted file detected'
+                job['error'] = f'One or both files appear to be corrupted. Please verify files are valid and not damaged. Error: {error_msg}'
+            elif "column" in error_msg.lower() and "missing" in error_msg.lower():
+                job['message'] = 'Column structure mismatch'
+                job['error'] = f'Files have incompatible column structures. {error_msg}'
+            elif "memory" in error_msg.lower():
+                job['message'] = 'Memory limit exceeded'
+                job['error'] = f'Files are too large for available memory. Consider using large-scale validation. Error: {error_msg}'
+            elif "timeout" in error_msg.lower():
+                job['message'] = 'Processing timeout'
+                job['error'] = f'Validation took too long and was terminated. Try with smaller files. Error: {error_msg}'
+            else:
+                job['message'] = 'Validation error'
+                job['error'] = f'Unexpected error during validation. Please check your files and try again. If the issue persists, contact support. Error: {error_msg}'
+
+            print(f"❌ Error in job {job_id}: {error_msg}")
+
+        finally:
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+    async def _run_excel_batch_validation(self, job_id: str):
+        """Background task to run Excel batch validation"""
+        try:
+            job = self.jobs[job_id]
+
+            job['status'] = 'processing'
+            job['progress'] = 10
+            job['message'] = 'Starting batch validation...'
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+            # Get job directory - pass it to CLI so reports are created there
+            job_dir = self.upload_dir / job_id
+
+            # Run CLI batch validation with working directory
+            result = await asyncio.to_thread(
+                self.cli.run_excel_batch_validation,
+                job['folder_path'],
+                job.get('pattern'),
+                str(job_dir),  # working_dir parameter
+            )
+
+            if result['success']:
+                # Parse each individual report from the job directory
+                job_dir = self.upload_dir / job_id
+                parsed_results = []
+
+                for pair_result in result.get('results', []):
+                    if pair_result['success'] and pair_result.get('output_file'):
+                        # The output_file is relative to job directory
+                        report_file = job_dir / pair_result['output_file']
+
+                        # Parse the individual report file
+                        try:
+                            report_data = self.cli._parse_excel_report(str(report_file))
+                            parsed_results.append({
+                                'report_name': pair_result['report_name'],
+                                'source': pair_result['source'],
+                                'target': pair_result['target'],
+                                'output_file': pair_result['output_file'],
+                                'results': report_data,
+                                'success': True,
+                            })
+                        except Exception as e:
+                            print(f"Error parsing report {report_file}: {e}")
+                            import traceback
+                            traceback.print_exc()
+                            parsed_results.append({
+                                'report_name': pair_result['report_name'],
+                                'success': False,
+                                'error': str(e),
+                            })
+                    else:
+                        parsed_results.append({
+                            'report_name': pair_result.get('report_name', 'Unknown'),
+                            'success': False,
+                            'error': pair_result.get('error', 'Validation failed'),
+                        })
+
+                job['status'] = 'completed'
+                job['progress'] = 100
+                job['message'] = f"Batch validation completed ({result['pairs_detected']} pairs)"
+                job['batch_results'] = parsed_results
+                job['pairs_detected'] = result['pairs_detected']
+
+                # Index report path - may be relative to job dir or absolute
+                index_report = result.get('index_report', '')
+                if index_report and not os.path.isabs(index_report):
+                    index_report = str(job_dir / index_report)
+
+                job['index_report'] = index_report
+                job['report_path'] = index_report  # For download
+                job['report_filename'] = os.path.basename(index_report) if index_report else 'batch_index.xlsx'
+                job['completed_at'] = datetime.now()
+                job['duration_seconds'] = (job['completed_at'] - job['created_at']).total_seconds()
+            else:
+                job['status'] = 'failed'
+                job['error'] = result.get('error', 'Unknown error')
+
+        except Exception as e:
+            job['status'] = 'failed'
+            job['error'] = str(e)
+            import traceback
+            print(f"Batch validation error: {e}")
+            traceback.print_exc()
+
+        finally:
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+    async def _run_pdf_single_validation(self, job_id: str):
+        """Background task to run PDF single validation"""
+        try:
+            job = self.jobs[job_id]
+
+            job['status'] = 'processing'
+            job['progress'] = 10
+            job['message'] = 'Starting PDF validation...'
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+            # Change to job directory
+            job_dir = self.upload_dir / job_id
+            original_dir = os.getcwd()
+            os.chdir(str(job_dir))
+
+            try:
+                job['progress'] = 30
+                job['message'] = 'Extracting PDF tables...'
+                self._save_job(job_id)
+
+                # Run CLI validation
+                result = await asyncio.to_thread(
+                    self.cli.run_pdf_single_validation,
+                    job['source_path'],
+                    job['target_path'],
+                    job['output_name'],
+                )
+
+                if result['success']:
+                    job['status'] = 'completed'
+                    job['progress'] = 100
+                    job['message'] = 'PDF validation completed'
+                    job['report_path'] = result['report_path']
+                    job['report_filename'] = os.path.basename(result['report_path'])
+                    job['results'] = result['results']
+                    job['completed_at'] = datetime.now()
+                    job['duration_seconds'] = (job['completed_at'] - job['created_at']).total_seconds()
+                else:
+                    job['status'] = 'failed'
+                    job['error'] = result.get('error', 'Unknown error')
+
+            finally:
+                os.chdir(original_dir)
+
+        except Exception as e:
+            job['status'] = 'failed'
+            job['error'] = str(e)
+
+        finally:
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+    async def _run_pdf_batch_validation(self, job_id: str):
+        """Background task to run PDF batch validation"""
+        try:
+            job = self.jobs[job_id]
+
+            job['status'] = 'processing'
+            job['progress'] = 10
+            job['message'] = 'Starting PDF batch validation...'
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
+            # Run CLI batch validation
+            result = await asyncio.to_thread(
+                self.cli.run_pdf_batch_validation,
+                job['folder_path'],
+                job.get('pattern'),
+            )
+
+            if result['success']:
+                job['status'] = 'completed'
+                job['progress'] = 100
+                job['message'] = f"PDF batch validation completed ({result['pairs_detected']} pairs)"
+                job['batch_results'] = result['results']
+                job['index_report'] = result.get('index_report')
+                job['completed_at'] = datetime.now()
+                job['duration_seconds'] = (job['completed_at'] - job['created_at']).total_seconds()
+            else:
+                job['status'] = 'failed'
+                job['error'] = result.get('error', 'Unknown error')
+
+        except Exception as e:
+            job['status'] = 'failed'
+            job['error'] = str(e)
+
+        finally:
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)

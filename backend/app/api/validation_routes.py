@@ -1,0 +1,661 @@
+"""
+Validation API Routes
+Endpoints for file upload and validation triggering
+"""
+
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from typing import List, Optional
+import uuid
+import os
+from pathlib import Path
+import shutil
+
+from app.services.validation_service import ValidationService
+from app.models.validation_models import (
+    FileValidationResponse,
+    JobStatusResponse,
+    JobResultResponse,
+)
+
+router = APIRouter(prefix="/api", tags=["validation"])
+
+# Initialize validation service
+validation_service = ValidationService()
+
+# Temporary upload directory - absolute path relative to backend
+BACKEND_DIR = Path(__file__).parent.parent.parent
+UPLOAD_DIR = BACKEND_DIR / "temp_uploads"
+UPLOAD_DIR.mkdir(exist_ok=True)
+
+
+@router.post("/validate/excel/single", response_model=FileValidationResponse)
+async def validate_excel_single(
+    source_file: UploadFile = File(...),
+    target_file: UploadFile = File(...),
+    output_name: str = Form(...),
+    key_column: Optional[str] = Form(None),
+    category: Optional[str] = Form(""),
+    dev_cycle: Optional[str] = Form(""),
+    developer: Optional[str] = Form(""),
+    qa: Optional[str] = Form(""),
+    business_user: Optional[str] = Form(""),
+):
+    """
+    Validate a single pair of Excel files
+
+    Args:
+        source_file: Source Excel file (BOBJ)
+        target_file: Target Excel file (PBI)
+        output_name: Name for the output report
+        key_column: Optional key column for matching
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    if not source_file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Source file is missing. Please upload a valid source Excel file (.xlsx or .xls)"
+        )
+    if not target_file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Target file is missing. Please upload a valid target Excel file (.xlsx or .xls)"
+        )
+    if not source_file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid source file type '{source_file.filename}'. Only Excel files (.xlsx or .xls) are supported for Excel validation."
+        )
+    if not target_file.filename.endswith(('.xlsx', '.xls')):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid target file type '{target_file.filename}'. Only Excel files (.xlsx or .xls) are supported for Excel validation."
+        )
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save uploaded files
+        source_path = job_dir / source_file.filename
+        target_path = job_dir / target_file.filename
+
+        with source_path.open("wb") as buffer:
+            shutil.copyfileobj(source_file.file, buffer)
+
+        with target_path.open("wb") as buffer:
+            shutil.copyfileobj(target_file.file, buffer)
+
+        # Start validation (async)
+        await validation_service.validate_excel_single(
+            job_id=job_id,
+            source_path=str(source_path),
+            target_path=str(target_path),
+            output_name=output_name,
+            key_column=key_column,
+            metadata={
+                'category': category or '',
+                'dev_cycle': dev_cycle or '',
+                'developer': developer or '',
+                'qa': qa or '',
+                'business_user': business_user or '',
+            }
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"Excel validation job {job_id} queued successfully",
+        )
+
+    except MemoryError:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=500,
+            detail="Files are too large to process. The system ran out of memory. Please try with smaller files or contact support for large-scale validation options."
+        )
+    except PermissionError as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Permission denied while saving files. Please check file permissions and ensure the file is not open in another program. Error: {str(e)}"
+        )
+    except IOError as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to read or write files. The files may be corrupted or the disk may be full. Error: {error_msg}"
+        )
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        error_msg = str(e)
+        if "corrupt" in error_msg.lower():
+            detail = f"One or both files appear to be corrupted and cannot be read. Please verify the files are valid Excel documents. Error: {error_msg}"
+        elif "password" in error_msg.lower():
+            detail = f"One or both files are password-protected. Please remove password protection and try again. Error: {error_msg}"
+        elif "format" in error_msg.lower():
+            detail = f"File format error. Please ensure both files are valid Excel files (.xlsx or .xls). Error: {error_msg}"
+        else:
+            detail = f"Unexpected error processing files. Please verify your files are valid and try again. If the problem persists, contact support. Error: {error_msg}"
+        raise HTTPException(status_code=500, detail=detail)
+
+
+@router.post("/validate/excel/batch", response_model=FileValidationResponse)
+async def validate_excel_batch(
+    files: List[UploadFile] = File(...),
+    pattern: Optional[str] = Form(None),
+):
+    """
+    Validate multiple pairs of Excel files in batch
+
+    Args:
+        files: List of Excel files to validate
+        pattern: Optional custom pattern (e.g., "BOBJ_,PBI_")
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    for file in files:
+        if not file.filename.endswith(('.xlsx', '.xls')):
+            raise HTTPException(
+                status_code=400,
+                detail=f"All files must be Excel (.xlsx or .xls). Invalid: {file.filename}"
+            )
+
+    if len(files) < 2:
+        raise HTTPException(status_code=400, detail="At least 2 files required for batch validation")
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save all uploaded files
+        saved_files = []
+        for file in files:
+            file_path = job_dir / file.filename
+            with file_path.open("wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+            saved_files.append(str(file_path))
+
+        # Start batch validation (async)
+        pairs_detected = await validation_service.validate_excel_batch(
+            job_id=job_id,
+            folder_path=str(job_dir),
+            pattern=pattern,
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"Batch validation job {job_id} queued. {pairs_detected} pairs detected.",
+            pairs_detected=pairs_detected,
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")
+
+
+@router.post("/validate/pdf/single", response_model=FileValidationResponse)
+async def validate_pdf_single(
+    source_file: UploadFile = File(...),
+    target_file: UploadFile = File(...),
+    output_name: str = Form(...),
+):
+    """
+    Validate a single pair of PDF files
+
+    Args:
+        source_file: Source PDF file (BOBJ)
+        target_file: Target PDF file (PBI)
+        output_name: Name for the output report
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    if not source_file.filename.endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Source file must be PDF")
+    if not target_file.filename.endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Target file must be PDF")
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save uploaded files
+        source_path = job_dir / source_file.filename
+        target_path = job_dir / target_file.filename
+
+        with source_path.open("wb") as buffer:
+            shutil.copyfileobj(source_file.file, buffer)
+
+        with target_path.open("wb") as buffer:
+            shutil.copyfileobj(target_file.file, buffer)
+
+        # Start validation (async)
+        await validation_service.validate_pdf_single(
+            job_id=job_id,
+            source_path=str(source_path),
+            target_path=str(target_path),
+            output_name=output_name,
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"PDF validation job {job_id} queued successfully",
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")
+
+
+@router.post("/validate/pdf/batch", response_model=FileValidationResponse)
+async def validate_pdf_batch(
+    files: List[UploadFile] = File(...),
+    pattern: Optional[str] = Form(None),
+):
+    """
+    Validate multiple pairs of PDF files in batch
+
+    Args:
+        files: List of PDF files to validate
+        pattern: Optional custom pattern (e.g., "BOBJ_,PBI_")
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    for file in files:
+        if not file.filename.endswith('.pdf'):
+            raise HTTPException(
+                status_code=400,
+                detail=f"All files must be PDF. Invalid: {file.filename}"
+            )
+
+    if len(files) < 2:
+        raise HTTPException(status_code=400, detail="At least 2 files required for batch validation")
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save all uploaded files
+        for file in files:
+            file_path = job_dir / file.filename
+            with file_path.open("wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+
+        # Start batch validation (async)
+        pairs_detected = await validation_service.validate_pdf_batch(
+            job_id=job_id,
+            folder_path=str(job_dir),
+            pattern=pattern,
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"PDF batch validation job {job_id} queued. {pairs_detected} pairs detected.",
+            pairs_detected=pairs_detected,
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")
+
+
+@router.post("/validate/csv/single", response_model=FileValidationResponse)
+async def validate_csv_single(
+    source_file: UploadFile = File(...),
+    target_file: UploadFile = File(...),
+    output_name: str = Form(...),
+    key_column: Optional[str] = Form(None),
+    category: Optional[str] = Form(""),
+    dev_cycle: Optional[str] = Form(""),
+    developer: Optional[str] = Form(""),
+    qa: Optional[str] = Form(""),
+    business_user: Optional[str] = Form(""),
+):
+    """
+    Validate a single pair of CSV files
+
+    Args:
+        source_file: Source CSV file
+        target_file: Target CSV file
+        output_name: Name for the output report
+        key_column: Optional key column for matching
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    if not source_file.filename.endswith('.csv'):
+        raise HTTPException(status_code=400, detail="Source file must be CSV")
+    if not target_file.filename.endswith('.csv'):
+        raise HTTPException(status_code=400, detail="Target file must be CSV")
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save uploaded files
+        source_path = job_dir / source_file.filename
+        target_path = job_dir / target_file.filename
+
+        with source_path.open("wb") as buffer:
+            shutil.copyfileobj(source_file.file, buffer)
+
+        with target_path.open("wb") as buffer:
+            shutil.copyfileobj(target_file.file, buffer)
+
+        # Start validation (async) - CSV uses same Excel validation path but with CSV type
+        await validation_service.validate_excel_single(
+            job_id=job_id,
+            source_path=str(source_path),
+            target_path=str(target_path),
+            output_name=output_name,
+            key_column=key_column,
+            validation_type='csv-single',
+            metadata={
+                'category': category or '',
+                'dev_cycle': dev_cycle or '',
+                'developer': developer or '',
+                'qa': qa or '',
+                'business_user': business_user or '',
+            }
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"CSV validation job {job_id} queued successfully",
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")
+
+
+@router.post("/validate/csv/batch", response_model=FileValidationResponse)
+async def validate_csv_batch(
+    files: List[UploadFile] = File(...),
+    pattern: Optional[str] = Form(None),
+):
+    """
+    Validate multiple pairs of CSV files in batch
+
+    Args:
+        files: List of CSV files to validate
+        pattern: Optional pattern to detect pairs (e.g., "Source,Target" or "BOBJ,PBI")
+                Default: "Source,Target"
+
+    Returns:
+        FileValidationResponse with job_id and number of pairs detected
+    """
+    # Validate file types
+    for file in files:
+        if not file.filename.endswith('.csv'):
+            raise HTTPException(status_code=400, detail=f"All files must be CSV. Found: {file.filename}")
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save uploaded files
+        for file in files:
+            file_path = job_dir / file.filename
+            with file_path.open("wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+
+        # Start batch validation (async) - CSV uses same Excel batch validation but with CSV type
+        pairs_detected = await validation_service.validate_excel_batch(
+            job_id=job_id,
+            folder_path=str(job_dir),
+            pattern=pattern,
+            validation_type='csv-batch',
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"CSV batch validation job {job_id} queued. {pairs_detected} pairs detected.",
+            pairs_detected=pairs_detected,
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")
+
+
+@router.get("/jobs/{job_id}/status", response_model=JobStatusResponse)
+async def get_job_status(job_id: str):
+    """
+    Get the current status of a validation job
+
+    Args:
+        job_id: The job identifier
+
+    Returns:
+        JobStatusResponse with status, progress, and message
+    """
+    try:
+        status = await validation_service.get_job_status(job_id)
+        return status
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found: {str(e)}")
+
+
+@router.get("/jobs/{job_id}/result", response_model=JobResultResponse)
+async def get_job_result(job_id: str):
+    """
+    Get the results of a completed validation job
+
+    Args:
+        job_id: The job identifier
+
+    Returns:
+        JobResultResponse with validation results
+    """
+    try:
+        result = await validation_service.get_job_result(job_id)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found or not completed: {str(e)}")
+
+
+@router.get("/jobs/{job_id}/download/{report_name}")
+async def download_batch_report(job_id: str, report_name: str):
+    """
+    Download a specific report from batch validation
+
+    Args:
+        job_id: The job identifier
+        report_name: The report name to download
+
+    Returns:
+        FileResponse with the specific Excel report
+    """
+    from fastapi.responses import FileResponse
+    from urllib.parse import unquote
+    import asyncio
+
+    try:
+        # Decode URL-encoded report name
+        report_name = unquote(report_name)
+
+        # Get the specific report path
+        report_path = await validation_service.get_batch_report_path(job_id, report_name)
+
+        if not os.path.exists(report_path):
+            raise HTTPException(status_code=404, detail=f"Report '{report_name}' not found")
+
+        # Wait a moment to ensure file is completely written
+        await asyncio.sleep(0.5)
+
+        # Get file stats
+        file_size = os.path.getsize(report_path)
+        filename = os.path.basename(report_path)
+
+        # Ensure proper headers for Excel download
+        return FileResponse(
+            path=report_path,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename=filename,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Length": str(file_size),
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Report not found: {str(e)}")
+
+
+@router.get("/jobs/{job_id}/download")
+async def download_job_report(job_id: str):
+    """
+    Download the Excel report for a completed validation job
+    For single validations: returns the validation report
+    For batch validations: returns the index report
+
+    Args:
+        job_id: The job identifier
+
+    Returns:
+        FileResponse with the Excel report
+    """
+    from fastapi.responses import FileResponse
+    from openpyxl import load_workbook
+    import asyncio
+
+    try:
+        report_path = await validation_service.get_job_report_path(job_id)
+
+        if not os.path.exists(report_path):
+            raise HTTPException(status_code=404, detail="Report file not found")
+
+        # Wait a moment to ensure file is completely written
+        await asyncio.sleep(0.5)
+
+        # Verify the file is a valid Excel file
+        try:
+            # Test that file can be opened
+            test_wb = load_workbook(report_path, read_only=True, data_only=False, keep_vba=False)
+            test_wb.close()
+        except Exception as e:
+            print(f"Warning: Excel file validation failed: {e}")
+            # Continue anyway - file might still be downloadable
+
+        # Get file stats
+        file_size = os.path.getsize(report_path)
+        filename = os.path.basename(report_path)
+
+        print(f"Serving file: {filename}, size: {file_size} bytes")
+
+        # Ensure proper headers for Excel download
+        return FileResponse(
+            path=report_path,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename=filename,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Length": str(file_size),
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Report not found: {str(e)}")
+
+
+@router.get("/jobs")
+async def get_job_history(limit: int = 50):
+    """
+    Get validation job history
+
+    Args:
+        limit: Maximum number of jobs to return (default: 50)
+
+    Returns:
+        List of recent validation jobs
+    """
+    try:
+        history = await validation_service.get_job_history(limit)
+        return {"jobs": history, "total": len(history)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching job history: {str(e)}")
+
+
+@router.get("/stats")
+async def get_validation_stats():
+    """
+    Get validation statistics (daily, weekly, monthly)
+
+    Returns:
+        Statistics including files tested by period
+    """
+    try:
+        stats = await validation_service.get_statistics()
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching statistics: {str(e)}")
+
+
+@router.delete("/jobs/{job_id}")
+async def cancel_job(job_id: str):
+    """
+    Cancel a running validation job
+
+    Args:
+        job_id: The job identifier
+
+    Returns:
+        Success message
+    """
+    try:
+        await validation_service.cancel_job(job_id)
+        return {"message": f"Job {job_id} cancelled successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Cannot cancel job: {str(e)}")

@@ -1,0 +1,204 @@
+================================================================================
+REPORTS FOLDER - BATCH VALIDATION READY!
+================================================================================
+
+Folder: C:\Users\Siva.Gottumukkala\Downloads\Reports
+
+================================================================================
+YOUR FILES
+================================================================================
+
+Total Excel Files: 4
+
+SOURCE FILES (2):
+  1. BOBJ_Chep_YTD_Traffic_Report.xlsx
+  2. Src_Home_Hardware_Detention_Analysis_MTD_Report.xlsx
+
+TARGET FILES (2):
+  1. PBI_Chep YTD Traffic Report.xlsx
+  2. PBI_Home Hardware Detention Analysis MTD Report.xlsx
+
+================================================================================
+EXPECTED MATCHES
+================================================================================
+
+The batch processor will automatically match:
+
+PAIR 1:
+  Source: BOBJ_Chep_YTD_Traffic_Report.xlsx
+  Target: PBI_Chep YTD Traffic Report.xlsx
+  Output: Chep_YTD_Traffic_Report_Report.xlsx
+
+PAIR 2:
+  Source: Src_Home_Hardware_Detention_Analysis_MTD_Report.xlsx
+  Target: PBI_Home Hardware Detention Analysis MTD Report.xlsx
+  Output: Home_Hardware_Detention_Analysis_MTD_Report_Report.xlsx
+
+Plus Index Report:
+  Validation_Index_YYYYMMDD_HHMMSS.xlsx
+
+================================================================================
+HOW TO RUN
+================================================================================
+
+STEP 1: Open Command Prompt or PowerShell
+
+STEP 2: Navigate to backend folder
+  cd C:\MyProjects\DataValidationUX\backend
+
+STEP 3: Run batch validation
+  python batch_validate_folder.py "C:\Users\Siva.Gottumukkala\Downloads\Reports"
+
+STEP 4: Confirm when prompted
+  The tool will show you the matched pairs
+  Type "yes" to proceed
+
+STEP 5: Wait for processing
+  Pair 1/2: ~15 seconds
+  Pair 2/2: ~15 seconds
+  Total: ~30-60 seconds
+
+STEP 6: Review results
+  - Open Validation_Index_*.xlsx first (summary)
+  - Then open individual reports
+
+================================================================================
+WHAT YOU'LL GET
+================================================================================
+
+Report 1: Chep_YTD_Traffic_Report_Report.xlsx
+  - OVERVIEW with 4 summary tables
+  - 3 sheets validated (Chep Completed Shipments, Contract Audit, Summary)
+  - Source/Target/Comparison for each
+  - 2,000+ colored cells
+  - Yellow data highlights
+  - Professional formatting
+
+Report 2: Home_Hardware_Detention_Analysis_MTD_Report_Report.xlsx
+  - OVERVIEW with 4 summary tables
+  - 3 sheets validated (MTD Completed, Summary, Incomplete)
+  - Source/Target/Comparison for each
+  - 2,329 colored cells
+  - 2,148 yellow data highlights
+  - Professional formatting
+
+Index Report: Validation_Index_YYYYMMDD_HHMMSS.xlsx
+  - Summary table showing both validations
+  - Success/failure status (green/red)
+  - Quick overview of all results
+
+================================================================================
+OUTPUT LOCATION
+================================================================================
+
+All reports will be saved to:
+  C:\MyProjects\DataValidationUX\backend\
+
+You'll see:
+  - Chep_YTD_Traffic_Report_Report.xlsx
+  - Home_Hardware_Detention_Analysis_MTD_Report_Report.xlsx
+  - Validation_Index_20260729_HHMMSS.xlsx
+
+================================================================================
+PROCESSING TIME
+================================================================================
+
+Estimated Time: 30-60 seconds total
+
+  Scanning: 5 seconds
+  Pair 1 (Chep YTD): 15-20 seconds
+  Pair 2 (Home Hardware): 15-20 seconds
+  Index creation: 2 seconds
+
+You'll see progress as each pair is processed!
+
+================================================================================
+WHAT HAPPENS DURING PROCESSING
+================================================================================
+
+You'll see output like:
+
+  ====================================================================
+  BATCH VALIDATION - COMPARE MULTIPLE FILE PAIRS
+  ====================================================================
+
+  Scanning folder: C:/Users/Siva.Gottumukkala/Downloads/Reports
+
+  Found 4 Excel files
+  Source files: 2
+  Target files: 2
+
+  [OK] Matched:
+    Source: BOBJ_Chep_YTD_Traffic_Report.xlsx
+    Target: PBI_Chep YTD Traffic Report.xlsx
+    Report: Chep_YTD_Traffic_Report
+
+  [OK] Matched:
+    Source: Src_Home_Hardware_Detention_Analysis_MTD_Report.xlsx
+    Target: PBI_Home Hardware Detention Analysis MTD Report.xlsx
+    Report: Home_Hardware_Detention_Analysis_MTD
+
+  Found 2 file pairs to validate
+
+  Proceed with validation of 2 pairs? (yes/no): yes
+
+  ====================================================================
+  PROCESSING PAIR 1/2
+  ====================================================================
+
+  Validating: Chep_YTD_Traffic_Report
+  Source: BOBJ_Chep_YTD_Traffic_Report.xlsx
+  Target: PBI_Chep YTD Traffic Report.xlsx
+
+  [Processing...]
+
+  [OK] SUCCESS: Chep_YTD_Traffic_Report_Report.xlsx
+
+  ====================================================================
+  PROCESSING PAIR 2/2
+  ====================================================================
+
+  [Processing...]
+
+  [OK] SUCCESS: Home_Hardware_Detention_Analysis_MTD_Report_Report.xlsx
+
+  ====================================================================
+  BATCH VALIDATION COMPLETE
+  ====================================================================
+
+  Total pairs processed: 2
+  Successful: 2
+  Failed: 0
+
+  Generated Reports:
+    [OK] Chep_YTD_Traffic_Report_Report.xlsx
+    [OK] Home_Hardware_Detention_Analysis_MTD_Report_Report.xlsx
+
+  Index Report: Validation_Index_20260729_193000.xlsx
+
+================================================================================
+YOUR COMMAND (COPY AND PASTE)
+================================================================================
+
+cd C:\MyProjects\DataValidationUX\backend
+python batch_validate_folder.py "C:\Users\Siva.Gottumukkala\Downloads\Reports"
+
+================================================================================
+READY TO RUN!
+================================================================================
+
+Everything is set up and ready to go!
+
+Your Reports folder has:
+  ✅ 2 source files
+  ✅ 2 target files
+  ✅ Perfect for batch validation
+
+Just run the command above and you'll get:
+  ✅ 2 complete validation reports
+  ✅ 1 index summary report
+  ✅ All with professional colors and highlights
+
+Total time: Less than 1 minute!
+
+================================================================================

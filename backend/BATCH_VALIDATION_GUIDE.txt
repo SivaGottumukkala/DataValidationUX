@@ -1,0 +1,406 @@
+================================================================================
+BATCH VALIDATION - USER GUIDE
+================================================================================
+
+Compare Multiple File Pairs in a Folder Automatically!
+
+================================================================================
+WHAT IT DOES
+================================================================================
+
+This tool automatically:
+  1. Scans a folder for Excel files
+  2. Identifies source and target file pairs
+  3. Validates each pair individually
+  4. Generates separate reports for each pair
+  5. Creates an index report summarizing all validations
+
+Perfect for:
+  - Monthly report validation
+  - Multiple departments/regions
+  - Batch processing large datasets
+  - Automated validation workflows
+
+================================================================================
+HOW IT WORKS
+================================================================================
+
+FILE NAMING CONVENTION:
+
+Source files should contain:
+  - Src_
+  - BOBJ_
+  - Source_
+  - source_
+
+Target files should contain:
+  - PBI_
+  - PowerBI_
+  - Target_
+  - target_
+
+Example folder:
+  C:/Reports/
+    ├── BOBJ_Chassis_Report.xlsx          <- SOURCE
+    ├── PBI_Chassis_Report.xlsx           <- TARGET
+    ├── Src_Home_Hardware_MTD.xlsx        <- SOURCE
+    ├── PBI_Home Hardware MTD.xlsx        <- TARGET
+    ├── BOBJ_Chep_YTD_Traffic.xlsx        <- SOURCE
+    └── PowerBI_Chep_YTD_Traffic.xlsx     <- TARGET
+
+The tool will automatically match:
+  - BOBJ_Chassis_Report.xlsx → PBI_Chassis_Report.xlsx
+  - Src_Home_Hardware_MTD.xlsx → PBI_Home Hardware MTD.xlsx
+  - BOBJ_Chep_YTD_Traffic.xlsx → PowerBI_Chep_YTD_Traffic.xlsx
+
+================================================================================
+USAGE
+================================================================================
+
+BASIC USAGE (Auto-detect patterns):
+
+  python batch_validate_folder.py "C:/Users/Siva/Downloads"
+
+CUSTOM PATTERNS:
+
+  python batch_validate_folder.py "C:/Reports" --pattern "Source,Target"
+  python batch_validate_folder.py "C:/Data" --pattern "Src_,PBI_"
+
+WITH KEY COLUMN (for ID-based matching):
+
+  python batch_validate_folder.py "C:/Data" --key-column "Chassis ID"
+  python batch_validate_folder.py "C:/Data" --key-column "Load Number"
+
+MULTIPLE PATTERNS:
+
+  python batch_validate_folder.py "C:/Data" --pattern "Src_|BOBJ_,PBI_|Target_"
+  (Use | to separate multiple alternatives)
+
+================================================================================
+EXAMPLES
+================================================================================
+
+Example 1: Basic usage with your downloads folder
+
+  python batch_validate_folder.py "C:/Users/Siva.Gottumukkala/Downloads"
+
+  Finds all pairs like:
+    - BOBJ_*.xlsx + PBI_*.xlsx
+    - Src_*.xlsx + PBI_*.xlsx
+    - etc.
+
+Example 2: Custom pattern for specific naming
+
+  python batch_validate_folder.py "C:/Reports" --pattern "Jan2024_,Feb2024_"
+
+  Matches: Jan2024_Report.xlsx with Feb2024_Report.xlsx
+
+Example 3: With key column for better matching
+
+  python batch_validate_folder.py "C:/Data" --pattern "Old_,New_" --key-column "ID"
+
+  Uses "ID" column to match rows between old and new files
+
+================================================================================
+OUTPUT
+================================================================================
+
+For each file pair, generates:
+
+1. Individual Validation Report:
+   - Filename: ReportName_Report.xlsx
+   - Contents:
+     * OVERVIEW sheet with summary tables
+     * Source data sheets
+     * Target data sheets
+     * Comparison sheets with yellow highlights
+     * Color-coded findings
+
+2. Index Report:
+   - Filename: Validation_Index_YYYYMMDD_HHMMSS.xlsx
+   - Contents:
+     * List of all validated pairs
+     * Success/failure status
+     * Output file names
+     * Quick overview of batch results
+
+Example Output:
+  Validation_Index_20260729_200000.xlsx
+  Chassis_Report_Report.xlsx
+  Home_Hardware_MTD_Report.xlsx
+  Chep_YTD_Traffic_Report.xlsx
+
+================================================================================
+STEP-BY-STEP WORKFLOW
+================================================================================
+
+STEP 1: Organize your files
+
+  Place all files in one folder:
+    C:/MyReports/
+      BOBJ_Report1.xlsx
+      PBI_Report1.xlsx
+      BOBJ_Report2.xlsx
+      PBI_Report2.xlsx
+
+STEP 2: Run the batch validation
+
+  cd C:/MyProjects/DataValidationUX/backend
+  python batch_validate_folder.py "C:/MyReports"
+
+STEP 3: Review the scanning results
+
+  The tool will show:
+    Found 4 Excel files
+    Source files: 2
+    Target files: 2
+
+    Matched pairs:
+      ✓ BOBJ_Report1.xlsx → PBI_Report1.xlsx
+      ✓ BOBJ_Report2.xlsx → PBI_Report2.xlsx
+
+STEP 4: Confirm processing
+
+  Proceed with validation of 2 pairs? (yes/no): yes
+
+STEP 5: Wait for processing
+
+  Processing each pair...
+  [PAIR 1/2] Validating Report1...
+  [PAIR 2/2] Validating Report2...
+
+STEP 6: Review results
+
+  Opens the index report to see:
+    - Which validations succeeded
+    - Which failed (if any)
+    - Links to individual reports
+
+STEP 7: Analyze individual reports
+
+  Open each generated report:
+    - Report1_Report.xlsx
+    - Report2_Report.xlsx
+
+  Each has full validation with colors and highlights!
+
+================================================================================
+FILE MATCHING LOGIC
+================================================================================
+
+How the tool matches files:
+
+1. REMOVE PATTERNS
+   Source: BOBJ_Chassis_Invalid_Report.xlsx
+   Remove "BOBJ_" → Chassis_Invalid_Report
+
+   Target: PBI_Chassis_Invalid_Report.xlsx
+   Remove "PBI_" → Chassis_Invalid_Report
+
+   Base names match → PAIR FOUND!
+
+2. NORMALIZE
+   - Convert to lowercase
+   - Remove spaces and underscores
+   - Compare normalized strings
+
+3. SCORING
+   - Exact match: 100 points
+   - Partial match: Based on common characters
+   - Minimum threshold: 5 points
+
+4. BEST MATCH
+   - Each source paired with highest-scoring target
+   - Ties broken by alphabetical order
+
+================================================================================
+CUSTOMIZING PATTERNS
+================================================================================
+
+Default Patterns:
+
+  Source: Src_, BOBJ_, Source_, source_
+  Target: PBI_, PowerBI_, Target_, target_
+
+Custom Single Pattern:
+
+  --pattern "Old,New"
+
+  Matches: Old_Report.xlsx with New_Report.xlsx
+
+Custom Multiple Patterns:
+
+  --pattern "Src_|BOBJ_,PBI_|Target_"
+
+  Matches any of:
+    - Src_* with PBI_*
+    - Src_* with Target_*
+    - BOBJ_* with PBI_*
+    - BOBJ_* with Target_*
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+PROBLEM: No pairs found
+
+SOLUTION 1: Check file names
+  - Ensure source files have source patterns
+  - Ensure target files have target patterns
+  - Files must be .xlsx or .xls
+
+SOLUTION 2: Use custom patterns
+  python batch_validate_folder.py "C:/Folder" --pattern "YourSource,YourTarget"
+
+SOLUTION 3: List files to verify
+  dir "C:/YourFolder/*.xlsx"
+
+---
+
+PROBLEM: Wrong pairs matched
+
+SOLUTION: Use more specific patterns
+  Instead of: --pattern "Report,Report"
+  Use: --pattern "Jan_Report,Feb_Report"
+
+---
+
+PROBLEM: Validation fails for some pairs
+
+CHECK:
+  - Do files have same structure?
+  - Are they both valid Excel files?
+  - Do they have data (not empty)?
+
+VIEW ERROR:
+  Check the index report for error details
+
+---
+
+PROBLEM: Missing columns error
+
+SOLUTION: Use key columns only for matching
+  python batch_validate_folder.py "C:/Folder" --key-column "Common_ID"
+
+================================================================================
+ADVANCED USAGE
+================================================================================
+
+1. SELECTIVE PROCESSING
+
+   Place only files you want to validate in a folder:
+
+   C:/ToValidate/
+     Source1.xlsx
+     Target1.xlsx
+
+   Run: python batch_validate_folder.py "C:/ToValidate"
+
+2. SCHEDULED VALIDATION
+
+   Create a batch script:
+
+   @echo off
+   cd C:/MyProjects/DataValidationUX/backend
+   python batch_validate_folder.py "C:/AutoReports" > log.txt
+
+   Schedule with Windows Task Scheduler
+
+3. INTEGRATION WITH WORKFLOWS
+
+   Use in automation pipelines:
+   - Data warehouse refresh → Batch validate
+   - Monthly report generation → Auto-validation
+   - CI/CD pipeline → Quality checks
+
+================================================================================
+OUTPUT FILE DETAILS
+================================================================================
+
+Individual Reports (_Report.xlsx):
+
+  - Same format as single validation
+  - 10+ sheets per report
+  - OVERVIEW with summary tables
+  - Source/Target/Comparison sheets
+  - 2,000+ colored cells
+  - Yellow data highlights
+  - Professional formatting
+
+Index Report (Validation_Index_*.xlsx):
+
+  - Summary of all validations
+  - Status indicators (green/red)
+  - File names and paths
+  - Error messages if failed
+  - Timestamp and statistics
+  - Professional table format
+
+================================================================================
+BEST PRACTICES
+================================================================================
+
+1. CONSISTENT NAMING
+   - Use consistent prefixes (BOBJ_, PBI_)
+   - Keep base names identical
+   - Avoid special characters
+
+2. FOLDER ORGANIZATION
+   - One folder per batch
+   - Separate monthly batches
+   - Archive completed validations
+
+3. REGULAR VALIDATION
+   - Schedule monthly/weekly
+   - Validate before important meetings
+   - Keep historical reports
+
+4. REVIEW PROCESS
+   - Check index report first
+   - Focus on failed validations
+   - Review individual reports for details
+
+5. FILE CLEANUP
+   - Archive old validations
+   - Remove temporary files
+   - Keep index reports for tracking
+
+================================================================================
+PERFORMANCE
+================================================================================
+
+Processing Time (approximate):
+
+  Small files (< 1 MB, < 1000 rows):
+    - 1 pair: ~5 seconds
+    - 10 pairs: ~50 seconds
+
+  Medium files (1-10 MB, 1000-10000 rows):
+    - 1 pair: ~15 seconds
+    - 10 pairs: ~2.5 minutes
+
+  Large files (> 10 MB, > 10000 rows):
+    - 1 pair: ~30 seconds
+    - 10 pairs: ~5 minutes
+
+Processes one pair at a time (sequential)
+Shows progress for each pair
+
+================================================================================
+READY TO USE!
+================================================================================
+
+Quick Start:
+
+  1. Place your files in one folder
+  2. Run: python batch_validate_folder.py "C:/YourFolder"
+  3. Confirm when prompted
+  4. Wait for processing
+  5. Open the index report
+  6. Review individual reports
+
+Location: C:/MyProjects/DataValidationUX/backend/batch_validate_folder.py
+
+Try it now with your Downloads folder!
+
+================================================================================

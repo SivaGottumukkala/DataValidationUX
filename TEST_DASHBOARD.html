@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dashboard Data Test</title>
+    <style>
+        body { font-family: Arial; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        .success { color: green; font-weight: bold; }
+        .error { color: red; font-weight: bold; }
+        .test { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        button { padding: 10px 20px; font-size: 16px; cursor: pointer; margin: 5px; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; border-radius: 5px; }
+        .loading { color: blue; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Dashboard Data Diagnostic Tool</h1>
+    <p>This page tests if your backend is responding correctly.</p>
+
+    <button onclick="runAllTests()">▶️ Run All Tests</button>
+    <button onclick="location.reload()">🔄 Refresh Page</button>
+
+    <div id="results"></div>
+
+    <script>
+        async function runAllTests() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<p class="loading">Running tests...</p>';
+
+            let html = '';
+
+            // Test 1: Backend Health
+            html += await testBackendHealth();
+
+            // Test 2: Stats Endpoint
+            html += await testStatsEndpoint();
+
+            // Test 3: Jobs Endpoint
+            html += await testJobsEndpoint();
+
+            // Test 4: Frontend Connection
+            html += testFrontendConnection();
+
+            resultsDiv.innerHTML = html;
+        }
+
+        async function testBackendHealth() {
+            let html = '<div class="test"><h2>Test 1: Backend Health Check</h2>';
+
+            try {
+                const response = await fetch('http://localhost:8000/health', {
+                    method: 'GET',
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    html += '<p class="success">✅ Backend is RUNNING</p>';
+                    html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                } else {
+                    html += '<p class="error">❌ Backend responded with error: ' + response.status + '</p>';
+                }
+            } catch (error) {
+                html += '<p class="error">❌ Cannot connect to backend</p>';
+                html += '<p>Error: ' + error.message + '</p>';
+                html += '<p><strong>Fix:</strong> Start backend using RESTART_EVERYTHING.bat</p>';
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        async function testStatsEndpoint() {
+            let html = '<div class="test"><h2>Test 2: Dashboard Stats Data</h2>';
+
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+
+                const response = await fetch('http://localhost:8000/api/stats', {
+                    method: 'GET',
+                    headers: { 'Accept': 'application/json' },
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (response.ok) {
+                    const data = await response.json();
+                    html += '<p class="success">✅ Stats endpoint is WORKING</p>';
+                    html += '<p><strong>Daily Jobs:</strong> ' + (data.daily?.jobs || 0) + '</p>';
+                    html += '<p><strong>Weekly Jobs:</strong> ' + (data.weekly?.jobs || 0) + '</p>';
+                    html += '<p><strong>Monthly Jobs:</strong> ' + (data.monthly?.jobs || 0) + '</p>';
+                    html += '<p><strong>Total Jobs:</strong> ' + (data.total?.jobs || 0) + '</p>';
+                    html += '<details><summary>View Raw Data</summary><pre>' + JSON.stringify(data, null, 2).substring(0, 5000) + '</pre></details>';
+                } else {
+                    html += '<p class="error">❌ Stats endpoint returned error: ' + response.status + '</p>';
+                }
+            } catch (error) {
+                if (error.name === 'AbortError') {
+                    html += '<p class="error">❌ TIMEOUT: Stats endpoint took > 10 seconds</p>';
+                    html += '<p><strong>Problem:</strong> Backend is hung or endpoint has infinite loop</p>';
+                    html += '<p><strong>Fix:</strong> Restart backend using RESTART_EVERYTHING.bat</p>';
+                } else {
+                    html += '<p class="error">❌ Error: ' + error.message + '</p>';
+                }
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        async function testJobsEndpoint() {
+            let html = '<div class="test"><h2>Test 3: Jobs List</h2>';
+
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+                const response = await fetch('http://localhost:8000/api/jobs?limit=5', {
+                    method: 'GET',
+                    headers: { 'Accept': 'application/json' },
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (response.ok) {
+                    const data = await response.json();
+                    html += '<p class="success">✅ Jobs endpoint is WORKING</p>';
+                    html += '<p><strong>Total Jobs:</strong> ' + (data.total || 0) + '</p>';
+                    html += '<p><strong>Sample (first 5):</strong></p>';
+                    if (data.jobs && data.jobs.length > 0) {
+                        html += '<ul>';
+                        data.jobs.slice(0, 5).forEach(job => {
+                            html += '<li>' + job.job_id + ' - ' + job.status + ' (' + job.type + ')</li>';
+                        });
+                        html += '</ul>';
+                    }
+                } else {
+                    html += '<p class="error">❌ Jobs endpoint returned error: ' + response.status + '</p>';
+                }
+            } catch (error) {
+                html += '<p class="error">❌ Error: ' + error.message + '</p>';
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        function testFrontendConnection() {
+            let html = '<div class="test"><h2>Test 4: Frontend Status</h2>';
+
+            const frontendPorts = [3000, 5173];
+            let frontendRunning = false;
+
+            frontendPorts.forEach(port => {
+                fetch('http://localhost:' + port + '/', { mode: 'no-cors' })
+                    .then(() => {
+                        document.getElementById('frontendStatus' + port).innerHTML =
+                            '<span class="success">✅ Running on port ' + port + '</span>';
+                        frontendRunning = true;
+                    })
+                    .catch(() => {
+                        document.getElementById('frontendStatus' + port).innerHTML =
+                            '<span class="error">❌ Not running on port ' + port + '</span>';
+                    });
+            });
+
+            html += '<p>Checking frontend servers...</p>';
+            html += '<p id="frontendStatus3000">Checking port 3000...</p>';
+            html += '<p id="frontendStatus5173">Checking port 5173...</p>';
+            html += '<p><strong>Fix:</strong> Start frontend using START_FRONTEND.bat</p>';
+            html += '</div>';
+
+            return html;
+        }
+
+        // Auto-run tests on page load
+        window.onload = () => {
+            setTimeout(runAllTests, 500);
+        };
+    </script>
+</body>
+</html>

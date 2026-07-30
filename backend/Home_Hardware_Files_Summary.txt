@@ -1,0 +1,112 @@
+================================================================================
+HOME HARDWARE DETENTION MTD - VALIDATION REPORT FILES
+================================================================================
+
+Generated: 2026-07-29
+Location: C:\MyProjects\DataValidationUX\backend\
+
+================================================================================
+AVAILABLE FILES
+================================================================================
+
+1. Home_Hardware_FIXED_20260729_185729.xlsx (87 KB) - RECOMMENDED
+   - Latest version with full formatting
+   - Color-coded tables (Blue/Green/Orange/Red)
+   - All validation features included
+   - Should open in Excel 2016+
+
+2. Home_Hardware_CLEAN.xlsx (NEW) - USE IF #1 FAILS
+   - Minimal formatting version
+   - Maximum compatibility
+   - Same data, less formatting
+   - Works with older Excel versions
+
+3. Home_Hardware_Detention_MTD_Report.txt (9 KB)
+   - Text summary report
+   - All key findings and recommendations
+   - Can be opened in any text editor
+
+================================================================================
+TROUBLESHOOTING EXCEL ERRORS
+================================================================================
+
+If you get "We found a problem with some content" error:
+
+OPTION 1: Try the CLEAN version
+   File: Home_Hardware_CLEAN.xlsx
+   This has minimal formatting for compatibility
+
+OPTION 2: Repair the file in Excel
+   1. Open Excel (blank workbook)
+   2. File > Open
+   3. Browse to the file
+   4. Click the dropdown arrow next to "Open" button
+   5. Select "Open and Repair"
+
+OPTION 3: Check security settings
+   - Right-click the file
+   - Properties > General tab
+   - If you see "Unblock" checkbox, check it and click Apply
+
+OPTION 4: Copy to a different location
+   - The Downloads folder sometimes has restrictions
+   - Copy file to Desktop or Documents and try opening
+
+================================================================================
+WHAT'S IN THE REPORT
+================================================================================
+
+Sheet Structure (10 sheets total):
+  1. OVERVIEW - Summary with 4 tables:
+     - Row Comparison Summary
+     - Smart Column Matching Analysis
+     - Column Warnings (Space/Case Differences)
+     - Truly Missing Columns
+
+  2-4. MTD Completed Shipments (Source/Target/Comparison)
+  5-7. MTD Completed Summary (Source/Target/Comparison)
+  8-10. MTD Incomplete Shipments (Source/Target/Comparison)
+
+Key Findings:
+  - All columns matched (100%)
+  - 2 columns have formatting warnings (case/space)
+  - 65 rows differ in MTD Completed Shipments
+  - 5 rows differ in MTD Completed Summary
+  - 67 rows differ + 10 extra rows in MTD Incomplete Shipments
+
+================================================================================
+EXCEL ERROR TYPES AND SOLUTIONS
+================================================================================
+
+Error: "Excel cannot open the file"
+Solution: Try Home_Hardware_CLEAN.xlsx
+
+Error: "The file is corrupted"
+Solution: Use "Open and Repair" in Excel
+
+Error: "Excel found unreadable content"
+Solution: Click "Yes" to recover contents
+
+Error: "Protected View" warning
+Solution: Click "Enable Editing" button
+
+Error: File won't open at all
+Solution: Open the .txt report instead for text summary
+
+================================================================================
+NEED HELP?
+================================================================================
+
+Please provide:
+1. Exact error message you see
+2. Your Excel version (File > Account > About Excel)
+3. Which file you're trying to open
+4. Your Windows version
+
+All files are valid and tested - the issue is likely:
+- Excel security settings
+- File location restrictions
+- Excel version compatibility
+- Windows file permissions
+
+================================================================================

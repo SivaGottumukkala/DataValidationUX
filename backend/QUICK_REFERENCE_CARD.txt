@@ -1,0 +1,158 @@
+================================================================================
+DATA VALIDATION UX - QUICK REFERENCE CARD
+================================================================================
+
+Version: 2.0 | Date: 2026-07-29 | Status: Production Ready
+
+================================================================================
+LOCATION
+================================================================================
+
+All files: C:\MyProjects\DataValidationUX\backend
+
+================================================================================
+INSTALLATION (ONE TIME)
+================================================================================
+
+cd C:\MyProjects\DataValidationUX\backend
+pip install -r requirements.txt
+
+Or individually:
+pip install pandas openpyxl pdfplumber
+
+================================================================================
+EXCEL VALIDATION
+================================================================================
+
+Single File:
+  python validate_row_by_row_smart.py "source.xlsx" "target.xlsx" "output"
+
+Batch:
+  python batch_validate_folder.py "C:\path\to\folder"
+
+Custom Patterns:
+  python batch_validate_folder.py "C:\folder" --pattern "Src_,Tgt_"
+
+Key Column:
+  python batch_validate_folder.py "C:\folder" --key-column "ID"
+
+================================================================================
+PDF VALIDATION (NEW!)
+================================================================================
+
+Single File:
+  python validate_pdf_reports.py "source.pdf" "target.pdf" "output"
+
+Batch:
+  python batch_validate_pdf_folder.py "C:\path\to\folder"
+
+Custom Patterns:
+  python batch_validate_pdf_folder.py "C:\folder" --pattern "Src_,Tgt_"
+
+================================================================================
+FILE NAMING
+================================================================================
+
+Source: BOBJ_*, Src_*, Source_*
+Target: PBI_*, PowerBI_*, Target_*
+
+Examples:
+  BOBJ_Report.xlsx -> PBI_Report.xlsx (MATCH)
+  Src_Data.pdf -> Target_Data.pdf (MATCH)
+
+================================================================================
+OUTPUT REPORTS
+================================================================================
+
+Excel:
+  - ReportName_Report.xlsx (individual)
+  - Validation_Index_YYYYMMDD_HHMMSS.xlsx (summary)
+
+PDF:
+  - ReportName_PDF_Validation_YYYYMMDD_HHMMSS.xlsx (individual)
+  - PDF_Validation_Index_YYYYMMDD_HHMMSS.xlsx (summary)
+
+With Defect Analysis:
+  - ReportName_WITH_DEFECT_ANALYSIS.xlsx (Excel only)
+
+================================================================================
+OPEN REPORTS FOLDER
+================================================================================
+
+Windows Key + E
+Paste: C:\MyProjects\DataValidationUX\backend
+Press Enter
+
+================================================================================
+DOCUMENTATION
+================================================================================
+
+PROJECT_STATUS.md                     - Complete project documentation
+PDF_VALIDATION_GUIDE.md               - PDF validation guide
+BATCH_VALIDATION_GUIDE.txt            - Excel validation guide
+COMPLETE_IMPLEMENTATION_SUMMARY.md    - Implementation summary
+QUICK_REFERENCE_CARD.txt              - This file
+
+================================================================================
+COLOR CODING
+================================================================================
+
+Blue    - Headers
+Green   - Success, matches
+Yellow  - Data differences
+Red     - Errors, missing columns
+Orange  - Warnings
+
+================================================================================
+COMMON ISSUES
+================================================================================
+
+"No module named 'pdfplumber'"
+  -> pip install pdfplumber
+
+"No matching pairs found"
+  -> Check file naming (BOBJ_/PBI_ patterns)
+  -> Use --pattern to specify custom patterns
+
+"Files not found"
+  -> Check: C:\MyProjects\DataValidationUX\backend
+
+================================================================================
+SUPPORT
+================================================================================
+
+All files in: C:\MyProjects\DataValidationUX\backend
+Read: PROJECT_STATUS.md for complete documentation
+Read: PDF_VALIDATION_GUIDE.md for PDF specific help
+
+================================================================================
+QUICK COMMANDS (COPY-PASTE)
+================================================================================
+
+# Navigate to project
+cd C:\MyProjects\DataValidationUX\backend
+
+# Excel batch validation
+python batch_validate_folder.py "C:\Users\Siva.Gottumukkala\Downloads\Reports"
+
+# PDF batch validation
+python batch_validate_pdf_folder.py "C:\Users\Siva.Gottumukkala\Downloads\Reports"
+
+# Open reports folder
+explorer .
+
+# Install dependencies
+pip install -r requirements.txt
+
+================================================================================
+STATUS
+================================================================================
+
+Excel Validation:   READY
+PDF Validation:     READY (NEW!)
+Documentation:      COMPLETE
+Defect Analysis:    AVAILABLE (Excel)
+
+================================================================================
+VERSION 2.0 - PRODUCTION READY
+================================================================================
