@@ -4,6 +4,7 @@ import { ThemeProvider, CssBaseline } from '@mui/material'
 import theme from './theme'
 import AppLayout from './components/layout/AppLayout'
 import Dashboard from './pages/Dashboard'
+import EnhancedDashboard from './pages/EnhancedDashboard'
 import ExcelSingleValidation from './pages/ExcelSingleValidation'
 import ExcelBatchValidation from './pages/ExcelBatchValidation'
 import CsvSingleValidation from './pages/CsvSingleValidation'
@@ -20,6 +21,7 @@ function App() {
         <Routes>
           <Route path="/" element={<AppLayout />}>
             <Route index element={<Dashboard />} />
+            <Route path="enhanced-dashboard" element={<EnhancedDashboard />} />
             <Route path="excel-single" element={<ExcelSingleValidation />} />
             <Route path="excel-batch" element={<ExcelBatchValidation />} />
             <Route path="csv-single" element={<CsvSingleValidation />} />

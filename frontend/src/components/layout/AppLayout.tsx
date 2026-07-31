@@ -40,6 +40,7 @@ const drawerWidth = 260
 // Hierarchical menu structure
 const menuGroups = [
   { type: 'link', text: 'Dashboard', icon: <DashboardIcon />, path: '/', color: '#2563eb' },
+  { type: 'link', text: 'Executive Dashboard', icon: <AssessmentIcon />, path: '/enhanced-dashboard', color: '#8b5cf6' },
   {
     type: 'group',
     text: 'Excel',
