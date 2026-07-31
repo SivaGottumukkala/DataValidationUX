@@ -98,4 +98,12 @@ export interface JobHistoryItem {
   report_filename?: string
   source_filename?: string
   target_filename?: string
+  error?: string
+  metadata?: {
+    category?: string
+    dev_cycle?: string
+    developer?: string
+    qa?: string
+    business_user?: string
+  }
 }

@@ -39,6 +39,8 @@ import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
 import ArticleIcon from '@mui/icons-material/Article'
 import StorageIcon from '@mui/icons-material/Storage'
 import AllInclusiveIcon from '@mui/icons-material/AllInclusive'
+import DeleteIcon from '@mui/icons-material/Delete'
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import { validationApi } from '../api/validation'
 import { JobHistoryItem } from '../types/api'
 import LoadingSpinner from '../components/common/LoadingSpinner'
@@ -94,6 +96,42 @@ const ValidationHistory: React.FC = () => {
       default:
         return 'default'
     }
+  }
+
+  const renderStatusChip = (job: JobHistoryItem) => {
+    const chip = (
+      <Chip
+        label={job.status}
+        color={getStatusColor(job.status)}
+        size="small"
+        icon={job.status.toLowerCase() === 'failed' && job.error ? <ErrorOutlineIcon /> : undefined}
+        sx={{ height: 20, fontSize: '0.7rem' }}
+      />
+    )
+
+    // If status is failed and there's an error message, wrap in tooltip
+    if (job.status.toLowerCase() === 'failed' && job.error) {
+      return (
+        <Tooltip
+          title={
+            <Box sx={{ p: 0.5 }}>
+              <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+                Failure Reason:
+              </Typography>
+              <Typography variant="caption" sx={{ display: 'block', whiteSpace: 'pre-wrap' }}>
+                {job.error}
+              </Typography>
+            </Box>
+          }
+          arrow
+          placement="top"
+        >
+          {chip}
+        </Tooltip>
+      )
+    }
+
+    return chip
   }
 
   const formatDate = (dateString: string) => {
@@ -171,6 +209,23 @@ const ValidationHistory: React.FC = () => {
       }
 
       setError(`Download failed: ${errorMsg}`)
+    }
+  }
+
+  const handleDelete = async (jobId: string, filename: string) => {
+    if (!window.confirm(`Are you sure you want to delete this validation?\n\n${filename || jobId}`)) {
+      return
+    }
+
+    try {
+      await validationApi.cancelJob(jobId)
+      // Refresh history after deletion
+      await fetchHistory()
+      console.log(`✅ Deleted job: ${jobId}`)
+    } catch (err: any) {
+      console.error('❌ Delete error:', err)
+      const errorMsg = err.response?.data?.detail || err.message || 'Failed to delete job'
+      setError(`Delete failed: ${errorMsg}`)
     }
   }
 
@@ -368,7 +423,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
-                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="center">Actions</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -391,24 +446,26 @@ const ValidationHistory: React.FC = () => {
                             {job.metadata?.developer || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
-                            <Chip
-                              label={job.status}
-                              color={getStatusColor(job.status)}
-                              size="small"
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
+                            {renderStatusChip(job)}
                           </TableCell>
                           <TableCell align="right" sx={{ fontSize: '0.75rem' }}>
                             {job.match_percentage !== null && job.match_percentage !== undefined ? `${job.match_percentage.toFixed(1)}%` : '-'}
                           </TableCell>
                           <TableCell align="center">
-                            {job.status === 'completed' && job.report_filename && (
-                              <Tooltip title="Download Report">
-                                <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
-                                  <DownloadIcon sx={{ fontSize: 18 }} />
+                            <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                              {job.status === 'completed' && job.report_filename && (
+                                <Tooltip title="Download Report">
+                                  <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
+                                    <DownloadIcon sx={{ fontSize: 18 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              <Tooltip title="Delete Job">
+                                <IconButton size="small" onClick={() => handleDelete(job.job_id, job.source_filename || job.job_id)} color="error">
+                                  <DeleteIcon sx={{ fontSize: 18 }} />
                                 </IconButton>
                               </Tooltip>
-                            )}
+                            </Box>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -484,7 +541,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
-                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="center">Actions</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -509,24 +566,26 @@ const ValidationHistory: React.FC = () => {
                             {job.metadata?.developer || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
-                            <Chip
-                              label={job.status}
-                              color={getStatusColor(job.status)}
-                              size="small"
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
+                            {renderStatusChip(job)}
                           </TableCell>
                           <TableCell align="right" sx={{ fontSize: '0.75rem' }}>
                             {job.match_percentage !== null && job.match_percentage !== undefined ? `${job.match_percentage.toFixed(1)}%` : '-'}
                           </TableCell>
                           <TableCell align="center">
-                            {job.status === 'completed' && job.report_filename && (
-                              <Tooltip title="Download Report">
-                                <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
-                                  <DownloadIcon sx={{ fontSize: 18 }} />
+                            <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                              {job.status === 'completed' && job.report_filename && (
+                                <Tooltip title="Download Report">
+                                  <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
+                                    <DownloadIcon sx={{ fontSize: 18 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              <Tooltip title="Delete Job">
+                                <IconButton size="small" onClick={() => handleDelete(job.job_id, job.source_filename || job.job_id)} color="error">
+                                  <DeleteIcon sx={{ fontSize: 18 }} />
                                 </IconButton>
                               </Tooltip>
-                            )}
+                            </Box>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -603,7 +662,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
-                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="center">Actions</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -629,24 +688,26 @@ const ValidationHistory: React.FC = () => {
                             {job.metadata?.developer || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
-                            <Chip
-                              label={job.status}
-                              color={getStatusColor(job.status)}
-                              size="small"
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
+                            {renderStatusChip(job)}
                           </TableCell>
                           <TableCell align="right" sx={{ fontSize: '0.75rem' }}>
                             {job.match_percentage !== null && job.match_percentage !== undefined ? `${job.match_percentage.toFixed(1)}%` : '-'}
                           </TableCell>
                           <TableCell align="center">
-                            {job.status === 'completed' && job.report_filename && (
-                              <Tooltip title="Download Report">
-                                <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
-                                  <DownloadIcon sx={{ fontSize: 18 }} />
+                            <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                              {job.status === 'completed' && job.report_filename && (
+                                <Tooltip title="Download Report">
+                                  <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename!)} color="primary">
+                                    <DownloadIcon sx={{ fontSize: 18 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              <Tooltip title="Delete Job">
+                                <IconButton size="small" onClick={() => handleDelete(job.job_id, job.source_filename || job.job_id)} color="error">
+                                  <DeleteIcon sx={{ fontSize: 18 }} />
                                 </IconButton>
                               </Tooltip>
-                            )}
+                            </Box>
                           </TableCell>
                         </TableRow>
                       ))}
