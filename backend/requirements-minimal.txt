@@ -1,0 +1,34 @@
+# MINIMAL Requirements - Core Functionality Only
+# Use this for leaner installation (~150 MB vs ~500 MB)
+
+# Core Framework (REQUIRED)
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+pydantic==2.10.3
+pydantic-settings==2.6.1
+python-multipart==0.0.17
+python-dotenv==1.0.1
+aiofiles==24.1.0
+
+# Database (REQUIRED)
+sqlalchemy==2.0.36
+alembic==1.14.0
+
+# Data Processing (REQUIRED)
+pandas==2.2.3
+numpy==2.1.3
+openpyxl==3.1.5
+xlrd==2.0.1
+
+# String Matching (REQUIRED for validation)
+Levenshtein==0.26.1
+python-Levenshtein==0.26.1
+jellyfish==1.1.0
+fuzzywuzzy==0.18.0
+
+# Reporting (REQUIRED)
+jinja2==3.1.4
+
+# Total: ~20 packages (vs 64 in full requirements.txt)
+# Size: ~150 MB (vs ~500 MB)
+# Installation time: 1-2 minutes (vs 5 minutes)

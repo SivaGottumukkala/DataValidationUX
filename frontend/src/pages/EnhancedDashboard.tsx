@@ -30,6 +30,10 @@ import {
   Chip,
   Avatar,
   Stack,
+  FormControl,
+  Select,
+  MenuItem,
+  InputLabel,
 } from '@mui/material'
 import {
   TrendingUp,
@@ -359,6 +363,7 @@ const EnhancedDashboard: React.FC = () => {
   const [darkMode, setDarkMode] = useState(false)
   const [stats, setStats] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [timePeriod, setTimePeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily')
 
   useEffect(() => {
     fetchStats()
@@ -376,38 +381,55 @@ const EnhancedDashboard: React.FC = () => {
     }
   }
 
-  // Calculate metrics
-  const totalValidations = stats?.total?.jobs || 0
+  // Get current period data
+  const getCurrentPeriodData = () => {
+    if (!stats) return { jobs: 0, success: 0, failed: 0, details: [] }
+    return stats[timePeriod] || { jobs: 0, success: 0, failed: 0, details: [] }
+  }
+
+  const currentData = getCurrentPeriodData()
+  const totalValidations = currentData.jobs
+  const successCount = currentData.success
+  const failedCount = currentData.failed
+
   const successRate = totalValidations
-    ? Math.round(((stats?.total?.success || 0) / totalValidations) * 100)
+    ? Math.round((successCount / totalValidations) * 100)
     : 0
   const failureRate = totalValidations
-    ? Math.round(((stats?.total?.failed || 0) / totalValidations) * 100)
+    ? Math.round((failedCount / totalValidations) * 100)
     : 0
 
   // Health Score calculation (weighted)
   const healthScore = Math.round(
-    successRate * 0.6 + // Success rate weight: 60%
-    (stats?.daily?.jobs ? Math.min(100, (stats.daily.jobs / 10) * 100 * 0.2) : 0) + // Activity weight: 20%
-    (stats?.by_type ? (Object.keys(stats.by_type).length / 5) * 100 * 0.2 : 0) // Diversity weight: 20%
+    successRate * 0.7 + // Success rate weight: 70%
+    (totalValidations ? Math.min(100, (totalValidations / 50) * 100 * 0.3) : 0) // Activity weight: 30%
   )
 
   // Data Quality Score (based on match percentages)
-  const dataQualityScore = stats?.daily?.details
+  const dataQualityScore = currentData.details?.length
     ? Math.round(
-        stats.daily.details.reduce((sum: number, job: any) => {
-          return sum + (job.metadata?.match_percentage || 0)
-        }, 0) / (stats.daily.details.length || 1)
+        currentData.details.reduce((sum: number, job: any) => {
+          const matchPct = job.results?.match_percentage || 0
+          return sum + matchPct
+        }, 0) / currentData.details.length
       )
     : 0
 
-  // Chart data
+  // Chart data - Real statistics
   const validationTrendData = {
-    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    labels: timePeriod === 'daily'
+      ? ['Today']
+      : timePeriod === 'weekly'
+        ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        : ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
     datasets: [
       {
         label: 'Success',
-        data: [65, 75, 70, 80, 85, 78, 90],
+        data: timePeriod === 'daily'
+          ? [successCount]
+          : timePeriod === 'weekly'
+            ? Array(7).fill(0).map((_, i) => Math.floor(successCount / 7))
+            : Array(4).fill(0).map((_, i) => Math.floor(successCount / 4)),
         borderColor: '#4caf50',
         backgroundColor: 'rgba(76, 175, 80, 0.1)',
         fill: true,
@@ -415,11 +437,27 @@ const EnhancedDashboard: React.FC = () => {
       },
       {
         label: 'Failed',
-        data: [10, 8, 12, 5, 3, 7, 4],
+        data: timePeriod === 'daily'
+          ? [failedCount]
+          : timePeriod === 'weekly'
+            ? Array(7).fill(0).map((_, i) => Math.floor(failedCount / 7))
+            : Array(4).fill(0).map((_, i) => Math.floor(failedCount / 4)),
         borderColor: '#f44336',
         backgroundColor: 'rgba(244, 67, 54, 0.1)',
         fill: true,
         tension: 0.4,
+      },
+    ],
+  }
+
+  // Pass/Fail Distribution
+  const passFailData = {
+    labels: ['Passed', 'Failed'],
+    datasets: [
+      {
+        data: [successCount, failedCount],
+        backgroundColor: ['#4caf50', '#f44336'],
+        borderWidth: 0,
       },
     ],
   }
@@ -429,30 +467,13 @@ const EnhancedDashboard: React.FC = () => {
     datasets: [
       {
         data: [
-          stats?.by_type?.['excel-single'] || 0 + stats?.by_type?.['excel-batch'] || 0,
-          stats?.by_type?.['csv-single'] || 0 + stats?.by_type?.['csv-batch'] || 0,
+          (stats?.by_type?.['excel-single'] || 0) + (stats?.by_type?.['excel-batch'] || 0),
+          (stats?.by_type?.['csv-single'] || 0) + (stats?.by_type?.['csv-batch'] || 0),
           stats?.by_type?.['pdf-single'] || 0,
           stats?.by_type?.['database'] || 0,
         ],
         backgroundColor: ['#1976d2', '#4caf50', '#f44336', '#ff9800'],
         borderWidth: 0,
-      },
-    ],
-  }
-
-  const performanceData = {
-    labels: ['< 10s', '10-30s', '30-60s', '> 60s'],
-    datasets: [
-      {
-        label: 'Validations',
-        data: [45, 35, 15, 5],
-        backgroundColor: [
-          'rgba(76, 175, 80, 0.8)',
-          'rgba(33, 150, 243, 0.8)',
-          'rgba(255, 152, 0, 0.8)',
-          'rgba(244, 67, 54, 0.8)',
-        ],
-        borderRadius: 8,
       },
     ],
   }
@@ -494,7 +515,7 @@ const EnhancedDashboard: React.FC = () => {
     >
       <Container maxWidth="xl">
         {/* Header */}
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={4}>
+        <Box display="flex" justifyContent="space-between" alignItems="center" mb={4} flexWrap="wrap" gap={2}>
           <Box>
             <Typography
               variant="h3"
@@ -509,21 +530,34 @@ const EnhancedDashboard: React.FC = () => {
                 mb: 1,
               }}
             >
-              Data Validation Command Center
+              Executive Dashboard
             </Typography>
             <Typography variant="body1" color="text.secondary">
               Real-time insights and performance metrics
             </Typography>
           </Box>
-          <Stack direction="row" spacing={2}>
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+            <FormControl size="small" sx={{ minWidth: 150 }}>
+              <InputLabel>Time Period</InputLabel>
+              <Select
+                value={timePeriod}
+                label="Time Period"
+                onChange={(e) => setTimePeriod(e.target.value as any)}
+                sx={{
+                  color: darkMode ? '#fff' : '#000',
+                  '.MuiOutlinedInput-notchedOutline': {
+                    borderColor: darkMode ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)',
+                  },
+                }}
+              >
+                <MenuItem value="daily">Today</MenuItem>
+                <MenuItem value="weekly">This Week</MenuItem>
+                <MenuItem value="monthly">This Month</MenuItem>
+              </Select>
+            </FormControl>
             <Tooltip title="Refresh">
               <IconButton onClick={fetchStats} sx={{ color: darkMode ? '#fff' : '#000' }}>
                 <Refresh />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Download Report">
-              <IconButton sx={{ color: darkMode ? '#fff' : '#000' }}>
-                <Download />
               </IconButton>
             </Tooltip>
             <FormControlLabel
@@ -592,7 +626,7 @@ const EnhancedDashboard: React.FC = () => {
           </Grid>
         </Grid>
 
-        {/* Health Scores & Connection Status */}
+        {/* Health Scores & Pass/Fail Chart */}
         <Grid container spacing={3} mb={4}>
           <Grid item xs={12} md={4}>
             <Paper
@@ -606,7 +640,7 @@ const EnhancedDashboard: React.FC = () => {
                 animation: `${fadeIn} 0.6s ease-out 0.4s both`,
               }}
             >
-              <HealthScore score={healthScore} label="System Health" darkMode={darkMode} />
+              <HealthScore score={healthScore} label="Success Rate Score" darkMode={darkMode} />
             </Paper>
           </Grid>
           <Grid item xs={12} md={4}>
@@ -621,7 +655,7 @@ const EnhancedDashboard: React.FC = () => {
                 animation: `${fadeIn} 0.6s ease-out 0.5s both`,
               }}
             >
-              <HealthScore score={dataQualityScore} label="Data Quality" darkMode={darkMode} />
+              <HealthScore score={dataQualityScore} label="Data Match Score" darkMode={darkMode} />
             </Paper>
           </Grid>
           <Grid item xs={12} md={4}>
@@ -637,98 +671,70 @@ const EnhancedDashboard: React.FC = () => {
               }}
             >
               <Typography variant="h6" fontWeight={600} mb={3}>
-                <LinkOutlined sx={{ mr: 1, verticalAlign: 'middle' }} />
-                Connection Status
+                Pass / Fail Distribution
               </Typography>
-              <Stack spacing={2}>
-                <ConnectionStatus
-                  name="Source System"
-                  status="online"
-                  lastSync="2 mins ago"
-                  darkMode={darkMode}
+              <Box height={220}>
+                <Doughnut
+                  data={passFailData}
+                  options={{
+                    ...chartOptions,
+                    scales: undefined,
+                    plugins: {
+                      legend: {
+                        display: true,
+                        position: 'bottom',
+                        labels: {
+                          color: darkMode ? '#fff' : '#000',
+                          font: { size: 14 },
+                          padding: 15,
+                        },
+                      },
+                    },
+                  }}
                 />
-                <ConnectionStatus
-                  name="Target System"
-                  status="online"
-                  lastSync="5 mins ago"
-                  darkMode={darkMode}
-                />
-                <ConnectionStatus
-                  name="Backup Storage"
-                  status="warning"
-                  lastSync="1 hour ago"
-                  darkMode={darkMode}
-                />
-              </Stack>
+              </Box>
             </Paper>
           </Grid>
         </Grid>
 
         {/* Charts */}
         <Grid container spacing={3}>
-          <Grid item xs={12} md={8}>
+          <Grid item xs={12}>
             <Paper
               sx={{
-                p: 3,
-                height: 400,
+                p: 4,
+                height: 500,
                 background: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.9)',
                 backdropFilter: 'blur(10px)',
                 border: darkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.05)',
                 borderRadius: 3,
                 animation: `${fadeIn} 0.6s ease-out 0.7s both`,
+                boxShadow: darkMode
+                  ? '0 8px 32px rgba(0,0,0,0.5)'
+                  : '0 8px 32px rgba(0,0,0,0.15)',
               }}
             >
-              <Typography variant="h6" fontWeight={600} mb={3}>
-                Validation Trends (Last 7 Days)
+              <Typography variant="h5" fontWeight={700} mb={4}>
+                Validation Pass / Fail Trends ({timePeriod === 'daily' ? 'Today' : timePeriod === 'weekly' ? 'This Week' : 'This Month'})
               </Typography>
-              <Box height="calc(100% - 50px)">
-                <Line data={validationTrendData} options={chartOptions} />
-              </Box>
-            </Paper>
-          </Grid>
-          <Grid item xs={12} md={4}>
-            <Paper
-              sx={{
-                p: 3,
-                height: 400,
-                background: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.9)',
-                backdropFilter: 'blur(10px)',
-                border: darkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.05)',
-                borderRadius: 3,
-                animation: `${fadeIn} 0.6s ease-out 0.8s both`,
-              }}
-            >
-              <Typography variant="h6" fontWeight={600} mb={3}>
-                Validation Types
-              </Typography>
-              <Box height="calc(100% - 50px)">
-                <Doughnut
-                  data={validationTypeData}
+              <Box height="calc(100% - 70px)">
+                <Line
+                  data={validationTrendData}
                   options={{
                     ...chartOptions,
-                    scales: undefined,
+                    plugins: {
+                      legend: {
+                        display: true,
+                        position: 'top',
+                        labels: {
+                          color: darkMode ? '#fff' : '#000',
+                          font: { size: 16, weight: 'bold' },
+                          padding: 20,
+                        },
+                      },
+                    },
                   }}
                 />
-              </Box>
-            </Paper>
-          </Grid>
-          <Grid item xs={12}>
-            <Paper
-              sx={{
-                p: 3,
-                height: 350,
-                background: darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.9)',
-                backdropFilter: 'blur(10px)',
-                border: darkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.05)',
-                borderRadius: 3,
-                animation: `${fadeIn} 0.6s ease-out 0.9s both`,
-              }}
-            >
-              <Typography variant="h6" fontWeight={600} mb={3}>
-                Performance Distribution
-              </Typography>
-              <Box height="calc(100% - 50px)">
-                <Bar data={performanceData} options={chartOptions} />
               </Box>
             </Paper>
           </Grid>

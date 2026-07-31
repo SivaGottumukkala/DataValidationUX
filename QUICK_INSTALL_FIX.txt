@@ -1,0 +1,126 @@
+=================================================
+  QUICK FIX FOR INSTALLATION ERRORS
+=================================================
+
+ERROR: 'vite' is not recognized
+ERROR: No module named uvicorn
+
+-------------------------------------------------
+SOLUTION 1: Use REINSTALL.bat (Easiest)
+-------------------------------------------------
+
+1. Double-click REINSTALL.bat
+2. Wait for it to complete (5-10 minutes)
+3. Double-click START.bat
+4. Done!
+
+-------------------------------------------------
+SOLUTION 2: Manual Fix
+-------------------------------------------------
+
+Step 1: Fix Backend
+-------------------
+1. Open Command Prompt as Administrator
+2. cd C:\Path\To\DataValidationUX\backend
+3. python -m pip install --upgrade pip
+4. python -m pip install -r requirements.txt
+
+Step 2: Fix Frontend
+-------------------
+1. cd C:\Path\To\DataValidationUX\frontend
+2. rmdir /s /q node_modules
+3. del package-lock.json
+4. npm install --legacy-peer-deps
+
+Step 3: Start Application
+--------------------------
+1. Double-click START.bat
+2. Wait for browser to open
+
+-------------------------------------------------
+SOLUTION 3: Fresh Install
+-------------------------------------------------
+
+1. Run STOP.bat (if running)
+2. Delete DataValidationUX folder
+3. Extract ZIP again
+4. Right-click INSTALL.bat → Run as Administrator
+5. Wait for complete
+6. Run START.bat
+
+=================================================
+PREVENTION: How to Install Correctly First Time
+=================================================
+
+1. Extract to simple path: C:\DataValidationUX
+   (NOT in Downloads folder with long path)
+
+2. Right-click INSTALL.bat → Run as Administrator
+   (Very important!)
+
+3. Wait 5-10 minutes for all packages to install
+   (Do not close window)
+
+4. When it says "Installation Successful", press any key
+
+5. Double-click START.bat
+
+6. Browser opens automatically
+
+=================================================
+COMMON MISTAKES TO AVOID
+=================================================
+
+❌ Don't: Extract to Downloads\DataValidationUX 2\DataValidationUX
+✅ Do: Extract to C:\DataValidationUX
+
+❌ Don't: Close command window during install
+✅ Do: Wait for "Installation Successful" message
+
+❌ Don't: Run INSTALL.bat by double-clicking
+✅ Do: Right-click → Run as Administrator
+
+❌ Don't: Run START.bat before installation completes
+✅ Do: Wait for INSTALL.bat to finish first
+
+❌ Don't: Have antivirus blocking downloads
+✅ Do: Temporarily disable or add exception
+
+=================================================
+STILL NOT WORKING? CHECK THESE
+=================================================
+
+1. Python installed?
+   Open cmd → type: python --version
+   Should show: Python 3.8 or higher
+
+   Not installed? Get from:
+   https://www.python.org/downloads/
+   ⚠️ CHECK "Add Python to PATH" during install!
+
+2. Node.js installed?
+   Open cmd → type: node --version
+   Should show: v14.0 or higher
+
+   Not installed? Get from:
+   https://nodejs.org/
+
+3. Internet working?
+   Try opening: https://pypi.org/
+   Try opening: https://www.npmjs.com/
+
+4. Running as Administrator?
+   Right-click INSTALL.bat → Run as administrator
+
+5. Antivirus blocking?
+   Temporarily disable Windows Defender
+   Or add exception for DataValidationUX folder
+
+=================================================
+NEED MORE HELP?
+=================================================
+
+See TROUBLESHOOTING.md for detailed solutions
+to all common installation errors.
+
+=================================================

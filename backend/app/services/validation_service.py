@@ -20,6 +20,8 @@ from app.models.validation_models import (
     SheetResult,
 )
 from app.services.cli_integration import CLIIntegration
+from app.db.session import get_db_manager
+from app.db.repository import JobRepository
 
 
 class ValidationService:
@@ -34,26 +36,71 @@ class ValidationService:
         self.upload_dir = self.backend_dir / "temp_uploads"
         self.upload_dir.mkdir(exist_ok=True)
 
+        # Initialize database manager and repository
+        self.db_manager = get_db_manager()
+
+        # In-memory cache for fast access
         self.jobs: Dict[str, Dict[str, Any]] = {}
         self.cli = CLIIntegration()
+
+        # Load jobs from database
         self._load_jobs()
 
+        # Migrate old JSON files if they exist
+        self._migrate_json_to_db()
+
     def _load_jobs(self):
-        """Load existing jobs from disk"""
+        """Load existing jobs from database"""
+        try:
+            with self.db_manager.session_scope() as session:
+                repo = JobRepository(session)
+                all_jobs = repo.get_all_jobs()
+                for job in all_jobs:
+                    job_dict = repo.job_to_dict(job)
+                    self.jobs[job_dict['job_id']] = job_dict
+            print(f"[OK] Loaded {len(all_jobs)} jobs from database")
+        except Exception as e:
+            print(f"Error loading jobs from database: {e}")
+
+    def _migrate_json_to_db(self):
+        """Migrate old JSON files to database (one-time migration)"""
         if self.jobs_dir.exists():
-            for job_file in self.jobs_dir.glob("*.json"):
-                try:
-                    with open(job_file, 'r') as f:
-                        job_data = json.load(f)
-                        self.jobs[job_data['job_id']] = job_data
-                except Exception as e:
-                    print(f"Error loading job {job_file}: {e}")
+            json_files = list(self.jobs_dir.glob("*.json"))
+            if json_files:
+                print(f"[Migration] Found {len(json_files)} JSON files to migrate...")
+                migrated = 0
+                for job_file in json_files:
+                    try:
+                        with open(job_file, 'r') as f:
+                            job_data = json.load(f)
+                            # Save to database
+                            with self.db_manager.session_scope() as session:
+                                repo = JobRepository(session)
+                                repo.create_job(job_data)
+                            # Add to memory cache
+                            self.jobs[job_data['job_id']] = job_data
+                            migrated += 1
+                        # Rename JSON file to .migrated so we don't migrate again
+                        job_file.rename(job_file.with_suffix('.json.migrated'))
+                    except Exception as e:
+                        print(f"Error migrating {job_file}: {e}")
+                print(f"[OK] Migrated {migrated} jobs to database")
 
     def _save_job(self, job_id: str):
-        """Save job data to disk"""
-        job_file = self.jobs_dir / f"{job_id}.json"
-        with open(job_file, 'w') as f:
-            json.dump(self.jobs[job_id], f, default=str)
+        """Save job data to database"""
+        try:
+            job_data = self.jobs[job_id]
+            with self.db_manager.session_scope() as session:
+                repo = JobRepository(session)
+                existing_job = repo.get_job(job_id)
+                if existing_job:
+                    # Update existing job
+                    repo.update_job(job_id, job_data)
+                else:
+                    # Create new job
+                    repo.create_job(job_data)
+        except Exception as e:
+            print(f"Error saving job {job_id} to database: {e}")
 
     async def validate_excel_single(
         self,
@@ -545,7 +592,7 @@ class ValidationService:
         """Background task to run Excel single validation"""
         try:
             job = self.jobs[job_id]
-            print(f"✓ Starting validation job {job_id}")
+            print(f"[OK] Starting validation job {job_id}")
 
             # Update status to processing
             job['status'] = 'processing'
@@ -553,20 +600,20 @@ class ValidationService:
             job['message'] = 'Starting validation...'
             job['updated_at'] = datetime.now()
             self._save_job(job_id)
-            print(f"✓ Job {job_id} status set to processing")
+            print(f"[OK] Job {job_id} status set to processing")
 
             # Change to job directory
             job_dir = self.upload_dir / job_id
             original_dir = os.getcwd()
             os.chdir(str(job_dir))
-            print(f"✓ Changed to job directory: {job_dir}")
+            print(f"[OK] Changed to job directory: {job_dir}")
 
             try:
                 # Update progress
                 job['progress'] = 30
                 job['message'] = 'Running validation...'
                 self._save_job(job_id)
-                print(f"✓ Calling CLI validation for {job['source_path']} and {job['target_path']}")
+                print(f"[OK] Calling CLI validation for {job['source_path']} and {job['target_path']}")
 
                 # Run CLI validation with timeout (10 minutes max)
                 try:
@@ -581,7 +628,7 @@ class ValidationService:
                         ),
                         timeout=600.0  # 10 minutes
                     )
-                    print(f"✓ CLI validation returned: {result.get('success', False)}")
+                    print(f"[OK] CLI validation returned: {result.get('success', False)}")
                 except asyncio.TimeoutError:
                     raise Exception("Validation timed out after 10 minutes. Files may be too large or complex.")
 

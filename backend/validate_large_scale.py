@@ -128,7 +128,7 @@ class LargeScaleValidator:
             if extra:
                 print(f"  ⚠️  Extra in target: {extra}")
         else:
-            print(f"  ✓ Column structures match")
+            print(f"  [OK] Column structures match")
 
         # Hash-based matching
         common_cols = list(source_cols & target_cols)
@@ -144,7 +144,7 @@ class LargeScaleValidator:
         print(f"  Different rows: {sample_size - matched:,} ({100 - match_rate:.1f}%)")
 
         if match_rate > 95:
-            print(f"\n  ✓ HIGH CONFIDENCE: Sample shows {match_rate:.1f}% match rate")
+            print(f"\n  [OK] HIGH CONFIDENCE: Sample shows {match_rate:.1f}% match rate")
         elif match_rate > 80:
             print(f"\n  ⚠️  MODERATE CONFIDENCE: Sample shows {match_rate:.1f}% match rate")
         else:

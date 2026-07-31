@@ -567,7 +567,7 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
                 ws_comp.cell(ws_comp.max_row, 3).font = Font(bold=True, italic=True, color="0000FF")
 
                 for src, tgt, reason in col_match['warning_matches']:
-                    ws_comp.append([f"  '{src}' vs '{tgt}'", reason, "✓ Values in these columns ARE matched"])
+                    ws_comp.append([f"  '{src}' vs '{tgt}'", reason, "[OK] Values in these columns ARE matched"])
                     ws_comp.cell(ws_comp.max_row, 2).fill = YELLOW_FILL
                     ws_comp.cell(ws_comp.max_row, 3).font = Font(italic=True, color="008000")
 

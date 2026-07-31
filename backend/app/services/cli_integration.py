@@ -630,9 +630,9 @@ class CLIIntegration:
 
                         # Parse action items (numbered list in Actions section)
                         elif in_actions:
-                            # Match numbered items (1., 2., etc.) or sub-items (→)
-                            if row_str and (row_str[0].isdigit() or row_str.startswith('→') or row_str.startswith('✓')):
-                                action_items.append(row_str.lstrip('0123456789. →✓'))
+                            # Match numbered items (1., 2., etc.) or sub-items (->)
+                            if row_str and (row_str[0].isdigit() or row_str.startswith('->') or row_str.startswith('[OK]')):
+                                action_items.append(row_str.lstrip('0123456789. ->[OK]'))
 
                 # Only add defect_summary if we found actual data
                 if defect_summary and defect_summary.get('primary_issue'):
