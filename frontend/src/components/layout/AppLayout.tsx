@@ -40,7 +40,8 @@ const drawerWidth = 260
 // Hierarchical menu structure
 const menuGroups = [
   { type: 'link', text: 'Dashboard', icon: <DashboardIcon />, path: '/', color: '#2563eb' },
-  { type: 'link', text: 'Executive Dashboard', icon: <AssessmentIcon />, path: '/enhanced-dashboard', color: '#8b5cf6' },
+  // Hidden for demo: Executive Dashboard, PDF, Database
+  // { type: 'link', text: 'Executive Dashboard', icon: <AssessmentIcon />, path: '/enhanced-dashboard', color: '#8b5cf6' },
   {
     type: 'group',
     text: 'Excel',
@@ -61,16 +62,18 @@ const menuGroups = [
       { text: 'Batch', icon: <FolderIcon />, path: '/csv-batch', color: '#0d9488' },
     ],
   },
-  {
-    type: 'group',
-    text: 'PDF',
-    icon: <PictureAsPdfIcon />,
-    color: '#f59e0b',
-    items: [
-      { text: 'Single', icon: <InsertDriveFileIcon />, path: '/pdf-single', color: '#f59e0b' },
-    ],
-  },
-  { type: 'link', text: 'Database', icon: <StorageIcon />, path: '/database-validation', color: '#8b5cf6' },
+  // Hidden for demo: PDF
+  // {
+  //   type: 'group',
+  //   text: 'PDF',
+  //   icon: <PictureAsPdfIcon />,
+  //   color: '#f59e0b',
+  //   items: [
+  //     { text: 'Single', icon: <InsertDriveFileIcon />, path: '/pdf-single', color: '#f59e0b' },
+  //   ],
+  // },
+  // Hidden for demo: Database
+  // { type: 'link', text: 'Database', icon: <StorageIcon />, path: '/database-validation', color: '#8b5cf6' },
   { type: 'link', text: 'History', icon: <HistoryIcon />, path: '/history', color: '#64748b' },
 ]
 
