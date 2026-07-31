@@ -40,7 +40,7 @@ import ArticleIcon from '@mui/icons-material/Article'
 import StorageIcon from '@mui/icons-material/Storage'
 import AllInclusiveIcon from '@mui/icons-material/AllInclusive'
 import DeleteIcon from '@mui/icons-material/Delete'
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
+import ErrorIcon from '@mui/icons-material/Error'
 import { validationApi } from '../api/validation'
 import { JobHistoryItem } from '../types/api'
 import LoadingSpinner from '../components/common/LoadingSpinner'
@@ -104,7 +104,7 @@ const ValidationHistory: React.FC = () => {
         label={job.status}
         color={getStatusColor(job.status)}
         size="small"
-        icon={job.status.toLowerCase() === 'failed' && job.error ? <ErrorOutlineIcon /> : undefined}
+        icon={job.status.toLowerCase() === 'failed' && job.error ? <ErrorIcon sx={{ fontSize: 14 }} /> : undefined}
         sx={{ height: 20, fontSize: '0.7rem' }}
       />
     )
