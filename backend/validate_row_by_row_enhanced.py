@@ -193,7 +193,7 @@ def validate_row_by_row_enhanced(source_file: str, target_file: str, output_name
                     cell.font = vrb.HEADER_FONT
                     cell.border = vrb.THIN_BORDER
 
-                for diff in result['difference_details'][:100]:
+                for diff in result['difference_details']:
                     row_idx = diff['row_index']
                     differences = diff['differences']
 

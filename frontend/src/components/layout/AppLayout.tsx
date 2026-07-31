@@ -40,7 +40,9 @@ const drawerWidth = 260
 // Hierarchical menu structure
 const menuGroups = [
   { type: 'link', text: 'Dashboard', icon: <DashboardIcon />, path: '/', color: '#2563eb' },
-  // Hidden for demo: Executive Dashboard, PDF, Database
+  // Hidden for now: Reports Metrics
+  // { type: 'link', text: 'Reports Metrics', icon: <AssessmentIcon />, path: '/reports-metrics', color: '#8b5cf6' },
+  // Hidden for demo: PDF, Database, Executive Dashboard
   // { type: 'link', text: 'Executive Dashboard', icon: <AssessmentIcon />, path: '/enhanced-dashboard', color: '#8b5cf6' },
   {
     type: 'group',
@@ -83,21 +85,60 @@ const AppLayout: React.FC = () => {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const [mobileOpen, setMobileOpen] = React.useState(false)
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({
-    Excel: true,
-    CSV: true,
-    PDF: true,
-    Text: true,
+    Excel: false,
+    CSV: false,
+    PDF: false,
+    Text: false,
   })
+
+  // Auto-expand group when navigating to a child page, or collapse all for standalone pages
+  React.useEffect(() => {
+    const currentPath = location.pathname
+    // Find which group contains the current path
+    const activeGroup = menuGroups.find((group) => {
+      if (group.type === 'group') {
+        return group.items?.some((item) => item.path === currentPath)
+      }
+      return false
+    })
+
+    setOpenGroups((prev) => {
+      const allClosed = Object.keys(prev).reduce((acc, key) => {
+        acc[key] = false
+        return acc
+      }, {} as Record<string, boolean>)
+
+      // If active group found, expand it; otherwise keep all closed
+      if (activeGroup) {
+        return {
+          ...allClosed,
+          [activeGroup.text]: true,
+        }
+      }
+
+      // For standalone pages (Dashboard, History, etc.), keep all groups closed
+      return allClosed
+    })
+  }, [location.pathname])
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen)
   }
 
   const handleGroupToggle = (groupName: string) => {
-    setOpenGroups((prev) => ({
-      ...prev,
-      [groupName]: !prev[groupName],
-    }))
+    setOpenGroups((prev) => {
+      const isCurrentlyOpen = prev[groupName]
+      // Close all groups
+      const allClosed = Object.keys(prev).reduce((acc, key) => {
+        acc[key] = false
+        return acc
+      }, {} as Record<string, boolean>)
+      // Toggle only the clicked group
+      return {
+        ...allClosed,
+        [groupName]: !isCurrentlyOpen,
+      }
+    })
   }
 
   const drawer = (
@@ -237,14 +278,7 @@ const AppLayout: React.FC = () => {
 
       <Divider />
 
-      <Box sx={{ p: 2 }}>
-        <Chip
-          label="Phase 7 Active"
-          size="small"
-          color="success"
-          sx={{ fontWeight: 600 }}
-        />
-      </Box>
+      {/* Phase indicator hidden */}
     </Box>
   )
 
@@ -273,7 +307,7 @@ const AppLayout: React.FC = () => {
             </IconButton>
           )}
           <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1, fontWeight: 700 }}>
-            Data Validation Platform
+            BOBJ-PBI Reports Validation
           </Typography>
           <Chip label="v1.0.0" size="small" variant="outlined" />
         </Toolbar>

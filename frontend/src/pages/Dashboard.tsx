@@ -26,6 +26,8 @@ import {
   TextField,
   InputAdornment,
   TablePagination,
+  IconButton,
+  Tooltip,
 } from '@mui/material'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
@@ -37,6 +39,7 @@ import ArticleIcon from '@mui/icons-material/Article'
 import StorageIcon from '@mui/icons-material/Storage'
 import AllInclusiveIcon from '@mui/icons-material/AllInclusive'
 import SearchIcon from '@mui/icons-material/Search'
+import DownloadIcon from '@mui/icons-material/Download'
 import { validationApi } from '../api/validation'
 
 const Dashboard: React.FC = () => {
@@ -65,6 +68,40 @@ const Dashboard: React.FC = () => {
     }
     fetchStats()
   }, [])
+
+  const handleDownload = async (jobId: string, filename: string) => {
+    try {
+      console.log(`Downloading report for job ${jobId}...`)
+      const blob = await validationApi.downloadReport(jobId)
+
+      if (!blob || blob.size === 0) {
+        throw new Error('Report file is empty or not found')
+      }
+
+      if (blob.type === 'application/json') {
+        const text = await blob.text()
+        const errorData = JSON.parse(text)
+        throw new Error(errorData.detail || 'Server returned an error instead of the report file')
+      }
+
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename || 'report.xlsx'
+      document.body.appendChild(a)
+      a.click()
+
+      setTimeout(() => {
+        window.URL.revokeObjectURL(url)
+        document.body.removeChild(a)
+      }, 100)
+
+      console.log(`Download initiated: ${filename}`)
+    } catch (err: any) {
+      console.error('Download error:', err)
+      alert(`Download failed: ${err.message || 'Unknown error'}`)
+    }
+  }
 
   // Filter statistics based on selected type
   const getFilteredStats = () => {
@@ -158,7 +195,7 @@ const Dashboard: React.FC = () => {
       <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4" gutterBottom sx={{ fontWeight: 700, mb: 1 }}>
-            Validation Dashboard
+            Reports Dashboard
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 700 }}>
             Real-time metrics and validation history for all file comparison operations
@@ -393,7 +430,9 @@ const Dashboard: React.FC = () => {
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Type</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -411,6 +450,9 @@ const Dashboard: React.FC = () => {
                             <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                               {job.metadata?.developer || '-'}
                             </TableCell>
+                            <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                              {job.metadata?.qa || '-'}
+                            </TableCell>
                             <TableCell sx={{ fontSize: '0.75rem' }}>
                               <Chip
                                 label={job.status}
@@ -418,6 +460,17 @@ const Dashboard: React.FC = () => {
                                 color={job.status === 'completed' ? 'success' : 'error'}
                                 sx={{ height: 20, fontSize: '0.7rem' }}
                               />
+                            </TableCell>
+                            <TableCell align="center">
+                              <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                                {job.status === 'completed' && job.report_filename && (
+                                  <Tooltip title="Download Report">
+                                    <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename)} color="primary">
+                                      <DownloadIcon sx={{ fontSize: 18 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                              </Box>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -491,7 +544,9 @@ const Dashboard: React.FC = () => {
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Type</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -511,6 +566,9 @@ const Dashboard: React.FC = () => {
                             <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                               {job.metadata?.developer || '-'}
                             </TableCell>
+                            <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                              {job.metadata?.qa || '-'}
+                            </TableCell>
                             <TableCell sx={{ fontSize: '0.75rem' }}>
                               <Chip
                                 label={job.status}
@@ -518,6 +576,17 @@ const Dashboard: React.FC = () => {
                                 color={job.status === 'completed' ? 'success' : 'error'}
                                 sx={{ height: 20, fontSize: '0.7rem' }}
                               />
+                            </TableCell>
+                            <TableCell align="center">
+                              <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                                {job.status === 'completed' && job.report_filename && (
+                                  <Tooltip title="Download Report">
+                                    <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename)} color="primary">
+                                      <DownloadIcon sx={{ fontSize: 18 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                              </Box>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -592,7 +661,9 @@ const Dashboard: React.FC = () => {
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Type</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
+                          <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -613,6 +684,9 @@ const Dashboard: React.FC = () => {
                             <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                               {job.metadata?.developer || '-'}
                             </TableCell>
+                            <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                              {job.metadata?.qa || '-'}
+                            </TableCell>
                             <TableCell sx={{ fontSize: '0.75rem' }}>
                               <Chip
                                 label={job.status}
@@ -620,6 +694,17 @@ const Dashboard: React.FC = () => {
                                 color={job.status === 'completed' ? 'success' : 'error'}
                                 sx={{ height: 20, fontSize: '0.7rem' }}
                               />
+                            </TableCell>
+                            <TableCell align="center">
+                              <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
+                                {job.status === 'completed' && job.report_filename && (
+                                  <Tooltip title="Download Report">
+                                    <IconButton size="small" onClick={() => handleDownload(job.job_id, job.report_filename)} color="primary">
+                                      <DownloadIcon sx={{ fontSize: 18 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                              </Box>
                             </TableCell>
                           </TableRow>
                         ))}

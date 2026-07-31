@@ -298,7 +298,7 @@ def create_comparison_report(source_tables, target_tables, output_name):
                 cell.fill = HEADER_FILL
                 cell.font = HEADER_FONT
 
-            for diff in comparison['row_differences'][:100]:  # Limit to first 100
+            for diff in comparison['row_differences']:  # Show all differences
                 row_num = diff['row_num']
                 for col, values in diff['differences'].items():
                     ws.append([

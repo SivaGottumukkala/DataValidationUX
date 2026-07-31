@@ -324,7 +324,8 @@ class JobResultResponse(BaseModel):
     # Timestamps
     created_at: datetime = Field(..., description="Job creation time")
     completed_at: Optional[datetime] = Field(None, description="Job completion time")
-    duration_seconds: Optional[float] = Field(None, description="Total duration in seconds")
+    duration_seconds: Optional[float] = Field(None, description="Total duration in seconds (includes file I/O)")
+    processing_seconds: Optional[float] = Field(None, description="Actual processing time (validation only)")
 
 
 class JobHistoryItem(BaseModel):
@@ -339,3 +340,5 @@ class JobHistoryItem(BaseModel):
     report_filename: Optional[str] = None
     source_filename: Optional[str] = None
     target_filename: Optional[str] = None
+    error: Optional[str] = None
+    metadata: Optional[dict] = None

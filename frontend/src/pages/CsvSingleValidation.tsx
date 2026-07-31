@@ -40,6 +40,69 @@ const CsvSingleValidation: React.FC = () => {
   const [result, setResult] = useState<JobResultResponse | null>(null)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
+  // Restore job state from localStorage on mount
+  useEffect(() => {
+    const savedJobId = localStorage.getItem('csv-single-job-id')
+    const savedJobStatus = localStorage.getItem('csv-single-job-status')
+
+    if (savedJobId && savedJobStatus !== JobStatus.COMPLETED && savedJobStatus !== JobStatus.FAILED) {
+      console.log('Restoring job state:', savedJobId, savedJobStatus)
+      setJobId(savedJobId)
+      setStatus(savedJobStatus as JobStatus)
+      setIsSubmitting(true) // Show processing UI
+
+      // Immediately fetch current status
+      const fetchCurrentStatus = async () => {
+        try {
+          const statusResponse = await validationApi.getJobStatus(savedJobId)
+          setStatus(statusResponse.status)
+          setProgress(statusResponse.progress)
+          setMessage(statusResponse.message)
+
+          if (statusResponse.error) {
+            setError(statusResponse.error)
+          }
+
+          // If completed, fetch results
+          if (statusResponse.status === JobStatus.COMPLETED) {
+            const resultResponse = await validationApi.getJobResult(savedJobId)
+            setResult(resultResponse)
+            setIsSubmitting(false)
+          } else if (statusResponse.status === JobStatus.FAILED) {
+            setIsSubmitting(false)
+          }
+        } catch (err: any) {
+          console.error('Error fetching restored job status:', err)
+          // Clear invalid job from storage
+          localStorage.removeItem('csv-single-job-id')
+          localStorage.removeItem('csv-single-job-status')
+          setJobId(null)
+          setIsSubmitting(false)
+        }
+      }
+
+      fetchCurrentStatus()
+    }
+  }, [])
+
+  // Save job state to localStorage when it changes
+  useEffect(() => {
+    if (jobId) {
+      // Only save if job is NOT completed or failed
+      if (status !== JobStatus.COMPLETED && status !== JobStatus.FAILED) {
+        localStorage.setItem('csv-single-job-id', jobId)
+        if (status) {
+          localStorage.setItem('csv-single-job-status', status)
+        }
+      } else {
+        // Immediately clear storage when job completes or fails
+        localStorage.removeItem('csv-single-job-id')
+        localStorage.removeItem('csv-single-job-status')
+        console.log('Cleared localStorage for completed/failed job')
+      }
+    }
+  }, [jobId, status])
+
   // Poll for job status
   useEffect(() => {
     if (!jobId) {

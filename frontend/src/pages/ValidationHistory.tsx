@@ -421,6 +421,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Target File</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
@@ -444,6 +445,9 @@ const ValidationHistory: React.FC = () => {
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                             {job.metadata?.developer || '-'}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                            {job.metadata?.qa || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
                             {renderStatusChip(job)}
@@ -539,6 +543,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Target File</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
@@ -564,6 +569,9 @@ const ValidationHistory: React.FC = () => {
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                             {job.metadata?.developer || '-'}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                            {job.metadata?.qa || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
                             {renderStatusChip(job)}
@@ -660,6 +668,7 @@ const ValidationHistory: React.FC = () => {
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Target File</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Category</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Developer</TableCell>
+                        <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Tester</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }}>Status</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem' }} align="right">Match %</TableCell>
                         <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', minWidth: 100 }} align="center">Actions</TableCell>
@@ -686,6 +695,9 @@ const ValidationHistory: React.FC = () => {
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.developer ? 'normal' : 'italic', color: job.metadata?.developer ? 'text.primary' : 'text.disabled' }}>
                             {job.metadata?.developer || '-'}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.75rem', fontStyle: job.metadata?.qa ? 'normal' : 'italic', color: job.metadata?.qa ? 'text.primary' : 'text.disabled' }}>
+                            {job.metadata?.qa || '-'}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>
                             {renderStatusChip(job)}

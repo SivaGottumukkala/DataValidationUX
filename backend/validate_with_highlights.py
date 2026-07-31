@@ -255,7 +255,7 @@ def validate_with_highlights(source_file: str, target_file: str, output_name: st
             if result['row_validation']['missing_rows'] > 0:
                 ws_missing = wb.create_sheet(f"{safe_name}_Missing")
 
-                missing_details = result['row_validation']['missing_row_details'][:100]
+                missing_details = result['row_validation']['missing_row_details']
                 if missing_details:
                     # Get column names from first row
                     col_names = ["Source Row #"] + list(missing_details[0]['data'].keys())
@@ -275,7 +275,7 @@ def validate_with_highlights(source_file: str, target_file: str, output_name: st
             if result['row_validation']['extra_rows'] > 0:
                 ws_extra = wb.create_sheet(f"{safe_name}_Extra")
 
-                extra_details = result['row_validation']['extra_row_details'][:100]
+                extra_details = result['row_validation']['extra_row_details']
                 if extra_details:
                     col_names = ["Target Row #"] + list(extra_details[0]['data'].keys())
                     ws_extra.append(col_names)

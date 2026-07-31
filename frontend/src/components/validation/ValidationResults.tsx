@@ -56,7 +56,7 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
       </Typography>
 
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid item xs={6} sm={3}>
+        <Grid item xs={6} sm={2.4}>
           <Card elevation={0} sx={{ bgcolor: 'success.lighter', border: '1px solid', borderColor: 'success.light' }}>
             <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
               <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.75rem' }}>
@@ -67,18 +67,18 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
           </Card>
         </Grid>
 
-        <Grid item xs={6} sm={3}>
+        <Grid item xs={6} sm={2.4}>
           <Card elevation={0} sx={{ bgcolor: 'info.lighter', border: '1px solid', borderColor: 'info.light' }}>
             <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
               <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.75rem' }}>
                 Total Rows
               </Typography>
-              <Typography variant="h5" sx={{ fontWeight: 600 }}>{metrics.total_rows}</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 600 }}>{metrics.total_rows.toLocaleString()}</Typography>
             </CardContent>
           </Card>
         </Grid>
 
-        <Grid item xs={6} sm={3}>
+        <Grid item xs={6} sm={2.4}>
           <Card elevation={0} sx={{ bgcolor: metrics.match_percentage >= 95 ? 'success.lighter' : 'warning.lighter', border: '1px solid', borderColor: metrics.match_percentage >= 95 ? 'success.light' : 'warning.light' }}>
             <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
               <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.75rem' }}>
@@ -91,19 +91,54 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
           </Card>
         </Grid>
 
-        <Grid item xs={6} sm={3}>
+        <Grid item xs={6} sm={2.4}>
           <Card elevation={0} sx={{ bgcolor: metrics.different_rows > 0 ? 'error.lighter' : 'success.lighter', border: '1px solid', borderColor: metrics.different_rows > 0 ? 'error.light' : 'success.light' }}>
             <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
               <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.75rem' }}>
                 Different
               </Typography>
               <Typography variant="h5" sx={{ fontWeight: 600, color: metrics.different_rows > 0 ? 'error.main' : 'success.main' }}>
-                {metrics.different_rows}
+                {metrics.different_rows.toLocaleString()}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid item xs={6} sm={2.4}>
+          <Card elevation={0} sx={{ bgcolor: 'primary.lighter', border: '1px solid', borderColor: 'primary.light' }}>
+            <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+              <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.75rem' }}>
+                Validation Time
+              </Typography>
+              <Typography variant="h5" sx={{ fontWeight: 600, color: 'primary.main' }}>
+                {result.processing_seconds !== undefined && result.processing_seconds !== null
+                  ? result.processing_seconds < 1
+                    ? '<1s'
+                    : result.processing_seconds < 60
+                    ? `${result.processing_seconds.toFixed(1)}s`
+                    : `${Math.floor(result.processing_seconds / 60)}m ${(result.processing_seconds % 60).toFixed(0)}s`
+                  : result.duration_seconds !== undefined && result.duration_seconds !== null
+                  ? result.duration_seconds < 1
+                    ? '<1s'
+                    : result.duration_seconds < 60
+                    ? `${result.duration_seconds.toFixed(1)}s`
+                    : `${Math.floor(result.duration_seconds / 60)}m ${(result.duration_seconds % 60).toFixed(0)}s`
+                  : 'N/A'}
               </Typography>
             </CardContent>
           </Card>
         </Grid>
       </Grid>
+
+      {/* Performance Info */}
+      {result.processing_seconds !== undefined && result.processing_seconds !== null && metrics.total_rows > 0 && (
+        <Alert severity="info" sx={{ mb: 2, py: 0.5 }}>
+          <Typography variant="caption" sx={{ fontSize: '0.75rem' }}>
+            <strong>Performance:</strong> Processed {metrics.total_rows.toLocaleString()} rows in {result.processing_seconds.toFixed(1)}s
+            {' '}({Math.floor(metrics.total_rows / Math.max(result.processing_seconds, 0.01)).toLocaleString()} rows/sec)
+          </Typography>
+        </Alert>
+      )}
 
       {/* Sheet Results - Expandable Accordions */}
       {sheet_results && sheet_results.length > 0 && (

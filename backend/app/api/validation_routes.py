@@ -4,9 +4,10 @@ Endpoints for file upload and validation triggering
 """
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 import uuid
 import os
+import json
 from pathlib import Path
 import shutil
 
@@ -644,18 +645,54 @@ async def get_validation_stats():
 
 
 @router.delete("/jobs/{job_id}")
-async def cancel_job(job_id: str):
+async def delete_job(job_id: str, cancel_only: bool = False):
     """
-    Cancel a running validation job
+    Delete or cancel a validation job
 
     Args:
         job_id: The job identifier
+        cancel_only: If True, only cancel running jobs (don't delete completed/failed)
 
     Returns:
         Success message
     """
     try:
-        await validation_service.cancel_job(job_id)
-        return {"message": f"Job {job_id} cancelled successfully"}
+        if cancel_only:
+            # Old behavior - cancel only
+            await validation_service.cancel_job(job_id)
+            return {"message": f"Job {job_id} cancelled successfully"}
+        else:
+            # New behavior - actually delete the job from database and memory
+            await validation_service.delete_job(job_id)
+            return {"message": f"Job {job_id} deleted successfully"}
     except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Cannot cancel job: {str(e)}")
+        raise HTTPException(status_code=404, detail=f"Cannot delete job: {str(e)}")
+
+
+@router.get("/config/users")
+async def get_users_config() -> Dict[str, Any]:
+    """
+    Get user configuration for dropdown lists
+
+    Returns:
+        Dictionary with developers, qa_testers, business_users, dev_cycles, categories
+    """
+    try:
+        config_path = BACKEND_DIR / "config" / "users.json"
+
+        if not config_path.exists():
+            # Return default config if file doesn't exist
+            return {
+                "developers": ["Raheel", "Priya", "Kiran", "Divyanshu", "Lokesh"],
+                "qa_testers": ["Anjani", "Siva", "Keshava"],
+                "business_users": [],
+                "dev_cycles": ["2", "3", "4", "5", "6", "7", "8"],
+                "categories": ["Finance", "Railway", "Healthcare", "Retail", "Manufacturing"]
+            }
+
+        with open(config_path, 'r', encoding='utf-8') as f:
+            config = json.load(f)
+
+        return config
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error loading user config: {str(e)}")

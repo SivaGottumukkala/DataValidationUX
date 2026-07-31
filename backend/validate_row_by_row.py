@@ -339,8 +339,8 @@ def validate_row_by_row(source_file: str, target_file: str, output_name: str):
                     cell.font = HEADER_FONT
                     cell.border = THIN_BORDER
 
-                # Add mismatches (first 100)
-                for diff in result['difference_details'][:100]:
+                # Add all mismatches (no limit)
+                for diff in result['difference_details']:
                     row_idx = diff['row_index']
                     differences = diff['differences']
 

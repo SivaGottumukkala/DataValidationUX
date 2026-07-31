@@ -12,6 +12,10 @@ import {
   Grid,
   Paper,
   Alert,
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel,
 } from '@mui/material'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import FileUploadZone from '../components/file/FileUploadZone'
@@ -39,6 +43,83 @@ const ExcelSingleValidation: React.FC = () => {
   const [error, setError] = useState<string>('')
   const [result, setResult] = useState<JobResultResponse | null>(null)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+  const [usersConfig, setUsersConfig] = useState<any>(null)
+
+  // Restore job state from localStorage on mount
+  useEffect(() => {
+    const savedJobId = localStorage.getItem('excel-single-job-id')
+    const savedJobStatus = localStorage.getItem('excel-single-job-status')
+
+    if (savedJobId && savedJobStatus !== JobStatus.COMPLETED && savedJobStatus !== JobStatus.FAILED) {
+      console.log('Restoring job state:', savedJobId, savedJobStatus)
+      setJobId(savedJobId)
+      setStatus(savedJobStatus as JobStatus)
+      setIsSubmitting(true) // Show processing UI
+
+      // Immediately fetch current status
+      const fetchCurrentStatus = async () => {
+        try {
+          const statusResponse = await validationApi.getJobStatus(savedJobId)
+          setStatus(statusResponse.status)
+          setProgress(statusResponse.progress)
+          setMessage(statusResponse.message)
+
+          if (statusResponse.error) {
+            setError(statusResponse.error)
+          }
+
+          // If completed, fetch results
+          if (statusResponse.status === JobStatus.COMPLETED) {
+            const resultResponse = await validationApi.getJobResult(savedJobId)
+            setResult(resultResponse)
+            setIsSubmitting(false)
+          } else if (statusResponse.status === JobStatus.FAILED) {
+            setIsSubmitting(false)
+          }
+        } catch (err: any) {
+          console.error('Error fetching restored job status:', err)
+          // Clear invalid job from storage
+          localStorage.removeItem('excel-single-job-id')
+          localStorage.removeItem('excel-single-job-status')
+          setJobId(null)
+          setIsSubmitting(false)
+        }
+      }
+
+      fetchCurrentStatus()
+    }
+  }, [])
+
+  // Save job state to localStorage when it changes
+  useEffect(() => {
+    if (jobId) {
+      // Only save if job is NOT completed or failed
+      if (status !== JobStatus.COMPLETED && status !== JobStatus.FAILED) {
+        localStorage.setItem('excel-single-job-id', jobId)
+        if (status) {
+          localStorage.setItem('excel-single-job-status', status)
+        }
+      } else {
+        // Immediately clear storage when job completes or fails
+        localStorage.removeItem('excel-single-job-id')
+        localStorage.removeItem('excel-single-job-status')
+        console.log('Cleared localStorage for completed/failed job')
+      }
+    }
+  }, [jobId, status])
+
+  // Load users configuration
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const config = await validationApi.getUsersConfig()
+        setUsersConfig(config)
+      } catch (err) {
+        console.error('Error loading users config:', err)
+      }
+    }
+    loadConfig()
+  }, [])
 
   // Poll for job status
   useEffect(() => {
@@ -136,6 +217,32 @@ const ExcelSingleValidation: React.FC = () => {
     }
   }
 
+  const handleReset = () => {
+    // Clear all state
+    setSourceFile(null)
+    setTargetFile(null)
+    setOutputName('')
+    setKeyColumn('')
+    setCategory('')
+    setDevCycle('')
+    setDeveloper('')
+    setQa('')
+    setBusinessUser('')
+    setJobId(null)
+    setStatus(null)
+    setProgress(0)
+    setMessage('')
+    setError('')
+    setResult(null)
+    setIsSubmitting(false)
+
+    // Clear localStorage
+    localStorage.removeItem('excel-single-job-id')
+    localStorage.removeItem('excel-single-job-status')
+
+    console.log('Reset to initial state')
+  }
+
   const handleDownloadReport = async () => {
     if (!jobId) return
 
@@ -172,24 +279,6 @@ const ExcelSingleValidation: React.FC = () => {
       const errorMsg = err.response?.data?.detail || err.message || 'Failed to download report'
       setError(`Download failed: ${errorMsg}`)
     }
-  }
-
-  const handleReset = () => {
-    setSourceFile(null)
-    setTargetFile(null)
-    setOutputName('')
-    setKeyColumn('')
-    setCategory('')
-    setDevCycle('')
-    setDeveloper('')
-    setQa('')
-    setBusinessUser('')
-    setJobId(null)
-    setStatus(null)
-    setProgress(0)
-    setMessage('')
-    setError('')
-    setResult(null)
   }
 
   return (
@@ -288,68 +377,113 @@ const ExcelSingleValidation: React.FC = () => {
             </Typography>
             <Grid container spacing={2}>
               <Grid item xs={12} md={6}>
-                <TextField
-                  fullWidth
-                  label="Category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="e.g., Financial, Operations"
-                  size="small"
-                  variant="outlined"
-                />
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="category-label">Category</InputLabel>
+                  <Select
+                    labelId="category-label"
+                    value={category}
+                    label="Category"
+                    onChange={(e) => setCategory(e.target.value)}
+                    sx={{ minWidth: 200 }}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {usersConfig?.categories?.map((cat: string) => (
+                      <MenuItem key={cat} value={cat}>
+                        {cat}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Grid>
 
               <Grid item xs={12} md={6}>
-                <TextField
-                  fullWidth
-                  label="Dev Cycle"
-                  value={devCycle}
-                  onChange={(e) => setDevCycle(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="e.g., Sprint 23, Q2 2026"
-                  size="small"
-                  variant="outlined"
-                />
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="dev-cycle-label">Dev Cycle</InputLabel>
+                  <Select
+                    labelId="dev-cycle-label"
+                    value={devCycle}
+                    label="Dev Cycle"
+                    onChange={(e) => setDevCycle(e.target.value)}
+                    sx={{ minWidth: 200 }}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {usersConfig?.dev_cycles?.map((cycle: string) => (
+                      <MenuItem key={cycle} value={cycle}>
+                        {cycle}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Grid>
 
               <Grid item xs={12} md={4}>
-                <TextField
-                  fullWidth
-                  label="Developer"
-                  value={developer}
-                  onChange={(e) => setDeveloper(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="Name"
-                  size="small"
-                  variant="outlined"
-                />
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="developer-label">Developer</InputLabel>
+                  <Select
+                    labelId="developer-label"
+                    value={developer}
+                    label="Developer"
+                    onChange={(e) => setDeveloper(e.target.value)}
+                    sx={{ minWidth: 150 }}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {usersConfig?.developers?.map((dev: string) => (
+                      <MenuItem key={dev} value={dev}>
+                        {dev}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Grid>
 
               <Grid item xs={12} md={4}>
-                <TextField
-                  fullWidth
-                  label="QA"
-                  value={qa}
-                  onChange={(e) => setQa(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="Name"
-                  size="small"
-                  variant="outlined"
-                />
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="qa-label">QA</InputLabel>
+                  <Select
+                    labelId="qa-label"
+                    value={qa}
+                    label="QA"
+                    onChange={(e) => setQa(e.target.value)}
+                    sx={{ minWidth: 150 }}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {usersConfig?.qa_testers?.map((tester: string) => (
+                      <MenuItem key={tester} value={tester}>
+                        {tester}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Grid>
 
               <Grid item xs={12} md={4}>
-                <TextField
-                  fullWidth
-                  label="Business User"
-                  value={businessUser}
-                  onChange={(e) => setBusinessUser(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="Name"
-                  size="small"
-                  variant="outlined"
-                />
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="business-user-label">Business User</InputLabel>
+                  <Select
+                    labelId="business-user-label"
+                    value={businessUser}
+                    label="Business User"
+                    onChange={(e) => setBusinessUser(e.target.value)}
+                    sx={{ minWidth: 150 }}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {usersConfig?.business_users?.map((user: string) => (
+                      <MenuItem key={user} value={user}>
+                        {user}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Grid>
             </Grid>
           </Box>
@@ -377,6 +511,21 @@ const ExcelSingleValidation: React.FC = () => {
             {isSubmitting ? 'Starting...' : 'Start Validation'}
           </Button>
         </Paper>
+      )}
+
+      {/* Cancel/Reset Button - Show during processing or if stuck */}
+      {jobId && (status === JobStatus.PROCESSING || status === JobStatus.QUEUED) && (
+        <Box sx={{ mt: 2 }}>
+          <Button
+            variant="outlined"
+            color="error"
+            fullWidth
+            onClick={handleReset}
+            sx={{ py: 1 }}
+          >
+            Cancel & Start New Validation
+          </Button>
+        </Box>
       )}
 
       {/* Progress Display */}

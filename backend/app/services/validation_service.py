@@ -86,8 +86,14 @@ class ValidationService:
                         print(f"Error migrating {job_file}: {e}")
                 print(f"[OK] Migrated {migrated} jobs to database")
 
-    def _save_job(self, job_id: str):
-        """Save job data to database"""
+    def _save_job(self, job_id: str, reload_from_db: bool = False):
+        """Save job data to database
+
+        Args:
+            job_id: The job identifier
+            reload_from_db: If True, reload from DB after save (useful for metadata refresh)
+                          If False, keep in-memory state (needed during async task execution)
+        """
         try:
             job_data = self.jobs[job_id]
             with self.db_manager.session_scope() as session:
@@ -99,6 +105,16 @@ class ValidationService:
                 else:
                     # Create new job
                     repo.create_job(job_data)
+
+            # Only reload if explicitly requested (e.g., after user metadata updates)
+            # DO NOT reload during async task execution as it will overwrite task progress!
+            if reload_from_db:
+                with self.db_manager.session_scope() as session:
+                    repo = JobRepository(session)
+                    db_job = repo.get_job(job_id)
+                    if db_job:
+                        # Update in-memory cache with fresh data from DB
+                        self.jobs[job_id] = repo.job_to_dict(db_job)
         except Exception as e:
             print(f"Error saving job {job_id} to database: {e}")
 
@@ -363,6 +379,7 @@ class ValidationService:
             created_at=job['created_at'],
             completed_at=job.get('completed_at'),
             duration_seconds=job.get('duration_seconds'),
+            processing_seconds=job.get('processing_seconds'),
         )
 
     async def get_batch_report_path(self, job_id: str, report_name: str) -> str:
@@ -423,7 +440,19 @@ class ValidationService:
         return report_path
 
     async def get_job_history(self, limit: int = 50) -> List[JobHistoryItem]:
-        """Get recent job history"""
+        """Get recent job history - always fetch fresh data from database"""
+        # Refresh cache from database to get latest metadata
+        try:
+            with self.db_manager.session_scope() as session:
+                repo = JobRepository(session)
+                all_jobs = repo.get_all_jobs()
+                for job in all_jobs:
+                    job_dict = repo.job_to_dict(job)
+                    # Update in-memory cache with fresh data
+                    self.jobs[job_dict['job_id']] = job_dict
+        except Exception as e:
+            print(f"Warning: Could not refresh jobs from database: {e}")
+
         # Sort by created_at, handling both datetime and string formats
         def get_created_at(job):
             created_at = job.get('created_at')
@@ -455,6 +484,8 @@ class ValidationService:
                 report_filename=job.get('report_filename'),
                 source_filename=os.path.basename(job.get('source_path', '')) if job.get('source_path') else None,
                 target_filename=os.path.basename(job.get('target_path', '')) if job.get('target_path') else None,
+                error=job.get('error'),
+                metadata=job.get('metadata'),
             )
             for job in jobs_list
         ]
@@ -474,9 +505,43 @@ class ValidationService:
         job['updated_at'] = datetime.now()
         self._save_job(job_id)
 
+    async def delete_job(self, job_id: str) -> None:
+        """Delete a job completely (from memory and database)"""
+        if job_id not in self.jobs:
+            raise ValueError(f"Job {job_id} not found")
+
+        job = self.jobs[job_id]
+
+        # Cancel first if it's running
+        if job['status'] in ['queued', 'processing']:
+            job['status'] = 'cancelled'
+            job['message'] = 'Job cancelled by user'
+            job['updated_at'] = datetime.now()
+
+        # Delete from database
+        with self.db_manager.session_scope() as session:
+            repo = JobRepository(session)
+            repo.delete_job(job_id)
+
+        # Remove from memory
+        del self.jobs[job_id]
+        print(f"[OK] Job {job_id} deleted from database and memory")
+
     async def get_statistics(self) -> Dict[str, Any]:
-        """Get validation statistics (daily, weekly, monthly)"""
+        """Get validation statistics (daily, weekly, monthly) - always fetch fresh data from database"""
         from datetime import timedelta
+
+        # Refresh cache from database to get latest metadata
+        try:
+            with self.db_manager.session_scope() as session:
+                repo = JobRepository(session)
+                all_jobs = repo.get_all_jobs()
+                for job in all_jobs:
+                    job_dict = repo.job_to_dict(job)
+                    # Update in-memory cache with fresh data
+                    self.jobs[job_dict['job_id']] = job_dict
+        except Exception as e:
+            print(f"Warning: Could not refresh jobs from database: {e}")
 
         now = datetime.now()
         today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -547,6 +612,7 @@ class ValidationService:
                 'files_count': files_count,
                 'pairs_count': job.get('pairs_detected', 0) if 'batch' in job_type else None,
                 'metadata': job.get('metadata', {}),
+                'report_filename': job.get('report_filename'),
             }
 
             # Time-based stats
@@ -617,6 +683,8 @@ class ValidationService:
 
                 # Run CLI validation with timeout (10 minutes max)
                 try:
+                    # Track actual processing time (validation only, not file I/O)
+                    processing_start = datetime.now()
                     result = await asyncio.wait_for(
                         asyncio.to_thread(
                             self.cli.run_excel_single_validation,
@@ -628,6 +696,8 @@ class ValidationService:
                         ),
                         timeout=600.0  # 10 minutes
                     )
+                    processing_end = datetime.now()
+                    processing_time = (processing_end - processing_start).total_seconds()
                     print(f"[OK] CLI validation returned: {result.get('success', False)}")
                 except asyncio.TimeoutError:
                     raise Exception("Validation timed out after 10 minutes. Files may be too large or complex.")
@@ -642,9 +712,10 @@ class ValidationService:
                     job['results'] = result['results']
                     job['completed_at'] = datetime.now()
 
-                    # Calculate duration
-                    duration = (job['completed_at'] - job['created_at']).total_seconds()
-                    job['duration_seconds'] = duration
+                    # Calculate durations
+                    total_duration = (job['completed_at'] - job['created_at']).total_seconds()
+                    job['duration_seconds'] = total_duration  # Total time (includes file I/O)
+                    job['processing_seconds'] = processing_time  # Actual validation time only
 
                 else:
                     # Validation failed

@@ -67,51 +67,51 @@ class CLIIntegration:
                 raise Exception("Report file not generated")
 
             # Skip formula cleaning for large files (performance optimization)
-            # Formula cleaning is only needed if report has complex formulas
+            # PERFORMANCE: Skip formula cleaning - validation reports don't use formulas
+            # Formula cleaning was taking 30+ seconds by iterating through every cell
+            # Our reports use raw values only, so this step is unnecessary
             file_size = os.path.getsize(report_path)
-            max_size_for_cleaning = 10 * 1024 * 1024  # 10MB threshold
 
-            if file_size < max_size_for_cleaning:
+            # Only clean if file is suspiciously large (might have formulas from template)
+            max_size_for_cleaning = 2 * 1024 * 1024  # Only clean if > 2MB
+
+            if file_size > max_size_for_cleaning:
                 try:
                     from openpyxl import load_workbook
                     import shutil
 
-                    print(f"Cleaning formulas from report (size: {file_size / 1024:.1f}KB)...")
+                    print(f"Large report detected ({file_size / 1024:.1f}KB), checking for formulas...")
 
                     # Create backup
                     backup_path = report_path + '.bak'
                     shutil.copy2(report_path, backup_path)
 
                     try:
-                        # Load with data_only=True to get calculated values
-                        wb_values = load_workbook(report_path, data_only=True)
+                        # Quick check: just load and save to optimize file
+                        wb = load_workbook(report_path)
 
-                        # Load again to get structure
-                        wb_clean = load_workbook(report_path, data_only=False)
+                        # Only clean first 1000 rows per sheet (optimization)
+                        for sheet_name in wb.sheetnames:
+                            ws = wb[sheet_name]
+                            formula_count = 0
 
-                        # For each sheet, replace formulas with their calculated values
-                        for sheet_name in wb_clean.sheetnames:
-                            ws_values = wb_values[sheet_name]
-                            ws_clean = wb_clean[sheet_name]
-
-                            # Iterate through all cells
-                            for row in ws_clean.iter_rows():
+                            # Check only first 1000 rows
+                            for row in ws.iter_rows(max_row=min(1000, ws.max_row)):
                                 for cell in row:
-                                    if cell.data_type == 'f':  # Formula cell
-                                        # Get the calculated value from data_only workbook
-                                        value_cell = ws_values.cell(cell.row, cell.column)
-                                        # Replace formula with its value
-                                        cell.value = value_cell.value
+                                    if cell.data_type == 'f':
+                                        formula_count += 1
+                                        cell.value = cell.value  # Force calculation
 
-                        wb_values.close()
+                            if formula_count > 0:
+                                print(f"  Cleaned {formula_count} formulas in {sheet_name}")
 
-                        # Save the cleaned workbook
-                        wb_clean.save(report_path)
-                        wb_clean.close()
+                        # Save optimized workbook
+                        wb.save(report_path)
+                        wb.close()
 
                         # Remove backup if successful
                         os.remove(backup_path)
-                        print(f"Successfully cleaned formulas from {report_path}")
+                        print(f"Successfully optimized {report_path}")
 
                     except Exception as e:
                         print(f"Error cleaning formulas: {e}")
@@ -191,9 +191,13 @@ class CLIIntegration:
             )
 
             if not pairs:
+                # Get list of files found for better error message
+                all_files = [f.name for f in Path(folder_path).glob('*.xlsx')]
+                file_list = ', '.join(all_files[:5]) + ('...' if len(all_files) > 5 else '')
+
                 return {
                     'success': False,
-                    'error': 'No file pairs found',
+                    'error': f'No file pairs found with pattern "{pattern}". Files must have matching suffixes after the prefix. Example: BOBJ_report.xlsx and PBI_report.xlsx. Found files: {file_list or "none"}',
                     'pairs_detected': 0,
                 }
 

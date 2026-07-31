@@ -1,0 +1,39 @@
+{
+  "developers": [
+    "Raheel",
+    "Priya",
+    "Kiran",
+    "Divyanshu",
+    "Lokesh"
+  ],
+  "qa_testers": [
+    "Anjani",
+    "Siva",
+    "Keshava"
+  ],
+  "business_users": [
+    "John Smith",
+    "Sarah Johnson",
+    "Michael Chen",
+    "Emily Davis"
+  ],
+  "dev_cycles": [
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8"
+  ],
+  "categories": [
+    "Finance",
+    "Railway",
+    "Healthcare",
+    "Retail",
+    "Manufacturing",
+    "Insurance",
+    "Banking",
+    "Logistics"
+  ]
+}

@@ -291,4 +291,12 @@ export const validationApi = {
     const response = await apiClient.get('/stats')
     return response.data
   },
+
+  /**
+   * Get user configuration for dropdowns
+   */
+  getUsersConfig: async (): Promise<any> => {
+    const response = await apiClient.get('/config/users')
+    return response.data
+  },
 }

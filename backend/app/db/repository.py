@@ -100,6 +100,24 @@ class JobRepository:
             .first()
         )
 
+    def delete_job(self, job_id: str) -> bool:
+        """
+        Delete a job from the database
+
+        Args:
+            job_id: Job ID
+
+        Returns:
+            True if deleted, False if not found
+        """
+        job = self.get_job(job_id)
+        if not job:
+            return False
+
+        self.session.delete(job)
+        self.session.commit()
+        return True
+
     def update_job(self, job_id: str, updates: Dict[str, Any]) -> Optional[Job]:
         """
         Update job fields
