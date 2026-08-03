@@ -672,6 +672,64 @@ async def delete_job(job_id: str, cancel_only: bool = False):
         raise HTTPException(status_code=404, detail=f"Cannot delete job: {str(e)}")
 
 
+@router.post("/generate-query")
+async def generate_query(
+    file: UploadFile
+) -> Dict[str, Any]:
+    """
+    Generate aggregation query from uploaded file
+
+    NEW FEATURE - Auto-generates query that user can view/edit
+
+    Args:
+        file: Excel or CSV file to analyze
+
+    Returns:
+        Dictionary with auto-generated query string
+    """
+    try:
+        from app.services.query_generator import query_generator
+        import pandas as pd
+        from pathlib import Path
+
+        # Save file temporarily
+        temp_path = UPLOAD_DIR / f"temp_{uuid.uuid4()}_{file.filename}"
+        temp_path.parent.mkdir(exist_ok=True)
+
+        with temp_path.open("wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # Load DataFrame
+        try:
+            if file.filename.endswith('.csv'):
+                df = pd.read_csv(temp_path)
+            else:
+                df = pd.read_excel(temp_path)
+
+            # Generate query
+            auto_query = query_generator.generate_aggregation_query(df)
+
+            # Cleanup temp file
+            temp_path.unlink()
+
+            return {
+                "success": True,
+                "query": auto_query,
+                "row_count": len(df),
+                "column_count": len(df.columns),
+                "numeric_columns": len(df.select_dtypes(include=['number']).columns)
+            }
+
+        except Exception as e:
+            # Cleanup on error
+            if temp_path.exists():
+                temp_path.unlink()
+            raise HTTPException(status_code=400, detail=f"Failed to process file: {str(e)}")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/config/users")
 async def get_users_config() -> Dict[str, Any]:
     """

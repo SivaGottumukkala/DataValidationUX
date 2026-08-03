@@ -20,6 +20,7 @@ from app.models.validation_models import (
     SheetResult,
 )
 from app.services.cli_integration import CLIIntegration
+from app.services.query_generator import query_generator  # NEW
 from app.db.session import get_db_manager
 from app.db.repository import JobRepository
 
@@ -127,6 +128,7 @@ class ValidationService:
         key_column: Optional[str] = None,
         validation_type: str = 'excel-single',
         metadata: Optional[Dict[str, str]] = None,
+        custom_query: Optional[str] = None,  # NEW - OPTIONAL
     ) -> None:
         """
         Start Excel/CSV single file validation job
@@ -134,6 +136,7 @@ class ValidationService:
         Args:
             validation_type: Type of validation ('excel-single' or 'csv-single')
             metadata: Optional metadata (category, dev_cycle, developer, qa, business_user)
+            custom_query: Optional custom aggregation query for validation
         """
         # Create job record
         self.jobs[job_id] = {
@@ -147,6 +150,7 @@ class ValidationService:
             'output_name': output_name,
             'key_column': key_column,
             'metadata': metadata or {},
+            'custom_query': custom_query,  # NEW - store custom query
             'created_at': datetime.now(),
             'updated_at': datetime.now(),
         }
@@ -717,6 +721,22 @@ class ValidationService:
                     job['duration_seconds'] = total_duration  # Total time (includes file I/O)
                     job['processing_seconds'] = processing_time  # Actual validation time only
 
+                    # NEW: Execute custom query validation if provided
+                    if job.get('custom_query'):
+                        try:
+                            print(f"[OK] Executing custom query validation")
+                            query_results = await self._execute_custom_query_validation(
+                                job_id,
+                                job['source_path'],
+                                job['target_path'],
+                                job['custom_query']
+                            )
+                            job['query_results'] = query_results
+                            print(f"[OK] Custom query validation completed: {query_results.get('comparison', {}).get('match_percentage', 0):.1f}% match")
+                        except Exception as e:
+                            print(f"[WARN] Custom query validation failed: {e}")
+                            job['query_results'] = {'error': str(e)}
+
                 else:
                     # Validation failed
                     job['status'] = 'failed'
@@ -779,6 +799,63 @@ class ValidationService:
         finally:
             job['updated_at'] = datetime.now()
             self._save_job(job_id)
+
+    async def _execute_custom_query_validation(
+        self,
+        job_id: str,
+        source_path: str,
+        target_path: str,
+        custom_query: str
+    ) -> Dict[str, Any]:
+        """
+        Execute custom query validation on source and target files
+
+        NEW FEATURE - Additional validation using custom aggregation queries
+
+        Args:
+            job_id: Job identifier
+            source_path: Path to source file
+            target_path: Path to target file
+            custom_query: SQL-like aggregation query
+
+        Returns:
+            Dictionary with query results and comparison
+        """
+        try:
+            # Load DataFrames
+            if source_path.endswith('.csv'):
+                source_df = pd.read_csv(source_path)
+                target_df = pd.read_csv(target_path)
+            else:
+                source_df = pd.read_excel(source_path)
+                target_df = pd.read_excel(target_path)
+
+            # Execute query on source
+            source_results = query_generator.execute_query(source_df, custom_query)
+
+            # Execute query on target
+            target_results = query_generator.execute_query(target_df, custom_query)
+
+            # Compare results
+            comparison = query_generator.compare_query_results(
+                source_results,
+                target_results,
+                tolerance=1.0  # 1% tolerance
+            )
+
+            return {
+                'source_results': source_results,
+                'target_results': target_results,
+                'comparison': comparison,
+                'query': custom_query
+            }
+
+        except Exception as e:
+            print(f"[ERROR] Custom query validation failed: {e}")
+            return {
+                'error': str(e),
+                'query': custom_query
+            }
 
     async def _run_excel_batch_validation(self, job_id: str):
         """Background task to run Excel batch validation"""
