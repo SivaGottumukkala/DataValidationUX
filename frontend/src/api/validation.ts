@@ -25,7 +25,8 @@ export const validationApi = {
       developer?: string
       qa?: string
       businessUser?: string
-    }
+    },
+    customQuery?: string  // NEW - OPTIONAL
   ): Promise<FileValidationResponse> => {
     const formData = new FormData()
     formData.append('source_file', sourceFile)
@@ -48,6 +49,9 @@ export const validationApi = {
     }
     if (metadata?.businessUser) {
       formData.append('business_user', metadata.businessUser)
+    }
+    if (customQuery) {
+      formData.append('custom_query', customQuery)
     }
 
     const response = await apiClient.post<FileValidationResponse>(
