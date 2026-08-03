@@ -70,6 +70,85 @@ class QueryGenerator:
 
         return "\n".join(query_parts)
 
+    def generate_query_suggestions(self, df: pd.DataFrame) -> List[Dict[str, str]]:
+        """
+        Generate multiple query template suggestions for user to choose from
+
+        NEW FEATURE - Provides query options for autocomplete/suggestions
+
+        Args:
+            df: DataFrame to analyze
+
+        Returns:
+            List of query suggestion dictionaries with name, description, and query
+
+        Example:
+            [
+                {
+                    "name": "Row Count Only",
+                    "description": "Simple row count validation",
+                    "query": "SELECT COUNT(*) as row_count FROM data"
+                },
+                ...
+            ]
+        """
+        suggestions = []
+        numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+
+        # 1. Row Count Only
+        suggestions.append({
+            "name": "Row Count Only",
+            "description": "Validate number of rows match",
+            "query": "SELECT\n  COUNT(*) as row_count\nFROM data"
+        })
+
+        if numeric_cols:
+            # 2. Basic Totals (SUM only)
+            query_parts = ["SELECT", "  COUNT(*) as row_count,"]
+            for i, col in enumerate(numeric_cols[:5]):
+                safe_name = self._sanitize_column_name(col)
+                comma = "" if i == len(numeric_cols[:5]) - 1 else ","
+                query_parts.append(f"  SUM({col}) as sum_{safe_name}{comma}")
+            query_parts.append("FROM data")
+
+            suggestions.append({
+                "name": "Basic Totals",
+                "description": "Row count + SUM of all numeric columns",
+                "query": "\n".join(query_parts)
+            })
+
+            # 3. Comprehensive Aggregations (default - what generate_aggregation_query returns)
+            suggestions.append({
+                "name": "Comprehensive Validation",
+                "description": "COUNT, SUM, AVG, MIN, MAX for all numeric columns",
+                "query": self.generate_aggregation_query(df)
+            })
+
+            # 4. Statistical Summary (AVG and standard-like checks)
+            if len(numeric_cols) > 0:
+                col = numeric_cols[0]
+                safe_name = self._sanitize_column_name(col)
+                suggestions.append({
+                    "name": "Statistical Summary",
+                    "description": f"Detailed stats for {col}",
+                    "query": f"""SELECT
+  COUNT(*) as row_count,
+  SUM({col}) as sum_{safe_name},
+  AVG({col}) as avg_{safe_name},
+  MIN({col}) as min_{safe_name},
+  MAX({col}) as max_{safe_name}
+FROM data"""
+                })
+
+            # 5. Custom Template (empty for user to fill)
+            suggestions.append({
+                "name": "Custom Query",
+                "description": "Start from scratch",
+                "query": "SELECT\n  -- Add your aggregations here\n  COUNT(*) as row_count\nFROM data"
+            })
+
+        return suggestions
+
     def execute_query(self, df: pd.DataFrame, query: str) -> Dict[str, Any]:
         """
         Execute a custom query on DataFrame

@@ -709,6 +709,13 @@ async def generate_query(
             # Generate query
             auto_query = query_generator.generate_aggregation_query(df)
 
+            # Get column information for suggestions
+            all_columns = df.columns.tolist()
+            numeric_columns = df.select_dtypes(include=['number']).columns.tolist()
+
+            # Generate query suggestions/templates
+            query_suggestions = query_generator.generate_query_suggestions(df)
+
             # Cleanup temp file
             temp_path.unlink()
 
@@ -717,7 +724,10 @@ async def generate_query(
                 "query": auto_query,
                 "row_count": len(df),
                 "column_count": len(df.columns),
-                "numeric_columns": len(df.select_dtypes(include=['number']).columns)
+                "numeric_columns": len(numeric_columns),
+                "columns": all_columns,
+                "numeric_column_names": numeric_columns,
+                "query_suggestions": query_suggestions
             }
 
         except Exception as e:
@@ -725,6 +735,65 @@ async def generate_query(
             if temp_path.exists():
                 temp_path.unlink()
             raise HTTPException(status_code=400, detail=f"Failed to process file: {str(e)}")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/test-query")
+async def test_query(
+    file: UploadFile,
+    query: str = Form(...)
+) -> Dict[str, Any]:
+    """
+    Test/preview query results before full validation
+
+    NEW FEATURE - User can see query output before submitting validation
+
+    Args:
+        file: Excel or CSV file to test query against
+        query: SQL-like query to execute
+
+    Returns:
+        Query execution results for preview
+    """
+    try:
+        from app.services.query_generator import query_generator
+        import pandas as pd
+        from pathlib import Path
+
+        # Save file temporarily
+        temp_path = UPLOAD_DIR / f"temp_{uuid.uuid4()}_{file.filename}"
+        temp_path.parent.mkdir(exist_ok=True)
+
+        with temp_path.open("wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # Load DataFrame
+        try:
+            if file.filename.endswith('.csv'):
+                df = pd.read_csv(temp_path)
+            else:
+                df = pd.read_excel(temp_path)
+
+            # Execute query
+            results = query_generator.execute_query(df, query)
+
+            # Cleanup temp file
+            temp_path.unlink()
+
+            return {
+                "success": True,
+                "results": results,
+                "row_count": len(df),
+                "query": query
+            }
+
+        except Exception as e:
+            # Cleanup on error
+            if temp_path.exists():
+                temp_path.unlink()
+            raise HTTPException(status_code=400, detail=f"Query execution failed: {str(e)}")
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
