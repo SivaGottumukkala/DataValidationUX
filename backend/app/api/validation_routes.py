@@ -40,6 +40,7 @@ async def validate_excel_single(
     developer: Optional[str] = Form(""),
     qa: Optional[str] = Form(""),
     business_user: Optional[str] = Form(""),
+    custom_query: Optional[str] = Form(None),  # NEW - OPTIONAL query validation
 ):
     """
     Validate a single pair of Excel files
@@ -49,6 +50,7 @@ async def validate_excel_single(
         target_file: Target Excel file (PBI)
         output_name: Name for the output report
         key_column: Optional key column for matching
+        custom_query: Optional custom aggregation query for additional validation
 
     Returns:
         FileValidationResponse with job_id and status
@@ -106,7 +108,8 @@ async def validate_excel_single(
                 'developer': developer or '',
                 'qa': qa or '',
                 'business_user': business_user or '',
-            }
+            },
+            custom_query=custom_query  # NEW - pass custom query if provided
         )
 
         return FileValidationResponse(

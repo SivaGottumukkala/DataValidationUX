@@ -327,6 +327,10 @@ class JobResultResponse(BaseModel):
     duration_seconds: Optional[float] = Field(None, description="Total duration in seconds (includes file I/O)")
     processing_seconds: Optional[float] = Field(None, description="Actual processing time (validation only)")
 
+    # Query validation (OPTIONAL - new feature)
+    custom_query: Optional[str] = Field(None, description="Custom aggregation query (auto-generated, user can edit)")
+    query_results: Optional[dict] = Field(None, description="Query validation results if custom query was provided")
+
 
 class JobHistoryItem(BaseModel):
     """Job history item for listing"""
