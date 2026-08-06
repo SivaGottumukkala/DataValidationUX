@@ -672,6 +672,91 @@ async def delete_job(job_id: str, cancel_only: bool = False):
         raise HTTPException(status_code=404, detail=f"Cannot delete job: {str(e)}")
 
 
+@router.post("/analyze-workbook")
+async def analyze_workbook(
+    file: UploadFile
+) -> Dict[str, Any]:
+    """
+    Analyze Excel workbook with multiple sheets
+
+    Returns sheet names, columns, and suggested queries for each sheet
+    """
+    try:
+        from app.services.query_generator import query_generator
+        import pandas as pd
+        from pathlib import Path
+
+        # Save file temporarily
+        # Check file extension BEFORE writing to disk (security: prevent DoS)
+        if not file.filename.endswith(('.xlsx', '.xls')):
+            raise HTTPException(status_code=400, detail="Only Excel files (.xlsx, .xls) are supported for multi-sheet analysis")
+
+        temp_path = UPLOAD_DIR / f"temp_{uuid.uuid4()}_{file.filename}"
+        temp_path.parent.mkdir(exist_ok=True)
+
+        with temp_path.open("wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        try:
+
+            # Read all sheets
+            sheets_info = []
+
+            with pd.ExcelFile(temp_path) as excel_file:
+                sheet_names = excel_file.sheet_names
+
+                for sheet_name in sheet_names:
+                    df = pd.read_excel(excel_file, sheet_name=sheet_name)
+
+                    if df is None or len(df) == 0:
+                        continue
+
+                    # Get column information
+                    all_columns = df.columns.tolist()
+                    numeric_columns = df.select_dtypes(include=['number']).columns.tolist()
+
+                    # Generate query for this sheet
+                    auto_query = query_generator.generate_aggregation_query(df)
+
+                    # Generate suggestions
+                    query_suggestions = query_generator.generate_query_suggestions(df)
+
+                    sheets_info.append({
+                        "sheet_name": sheet_name,
+                        "row_count": len(df),
+                        "column_count": len(df.columns),
+                        "columns": all_columns,
+                        "numeric_columns": numeric_columns,
+                        "query": auto_query,
+                        "query_suggestions": query_suggestions
+                    })
+
+            # Cleanup temp file - now safe to delete
+            temp_path.unlink()
+
+            return {
+                "success": True,
+                "total_sheets": len(sheets_info),
+                "sheets": sheets_info
+            }
+
+        except HTTPException:
+            # Re-raise HTTP exceptions with their original status codes
+            if temp_path.exists():
+                temp_path.unlink()
+            raise
+        except Exception as e:
+            if temp_path.exists():
+                temp_path.unlink()
+            raise HTTPException(status_code=400, detail=f"Failed to analyze workbook: {str(e)}")
+
+    except HTTPException:
+        # Re-raise HTTP exceptions without converting to 500
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/generate-query")
 async def generate_query(
     file: UploadFile
@@ -706,6 +791,11 @@ async def generate_query(
             else:
                 df = pd.read_excel(temp_path)
 
+            # Validate DataFrame is not empty
+            if df is None or len(df) == 0:
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail="File is empty. Please upload a file with data.")
+
             # Generate query
             auto_query = query_generator.generate_aggregation_query(df)
 
@@ -715,6 +805,11 @@ async def generate_query(
 
             # Generate query suggestions/templates
             query_suggestions = query_generator.generate_query_suggestions(df)
+
+            # Add warning if no numeric columns
+            warning = None
+            if len(numeric_columns) == 0:
+                warning = "No numeric columns found in file. Only row count validation available."
 
             # Cleanup temp file
             temp_path.unlink()
@@ -727,9 +822,12 @@ async def generate_query(
                 "numeric_columns": len(numeric_columns),
                 "columns": all_columns,
                 "numeric_column_names": numeric_columns,
-                "query_suggestions": query_suggestions
+                "query_suggestions": query_suggestions,
+                "warning": warning
             }
 
+        except HTTPException:
+            raise
         except Exception as e:
             # Cleanup on error
             if temp_path.exists():
@@ -740,10 +838,90 @@ async def generate_query(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/test-query-sheet")
+async def test_query_sheet(
+    file: UploadFile,
+    query: str = Form(...),
+    sheet_name: str = Form(None)
+) -> Dict[str, Any]:
+    """
+    Test/preview query on specific sheet
+
+    Args:
+        file: Excel file
+        query: SQL-like query to execute
+        sheet_name: Sheet name (optional, uses first sheet if not provided)
+
+    Returns:
+        Query execution results for preview
+    """
+    try:
+        from app.services.query_generator import query_generator
+        import pandas as pd
+        from pathlib import Path
+
+        # Save file temporarily
+        temp_path = UPLOAD_DIR / f"temp_{uuid.uuid4()}_{file.filename}"
+        temp_path.parent.mkdir(exist_ok=True)
+
+        with temp_path.open("wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        try:
+            # Load DataFrame
+            if file.filename.endswith('.csv'):
+                df = pd.read_csv(temp_path)
+            else:
+                if sheet_name:
+                    df = pd.read_excel(temp_path, sheet_name=sheet_name)
+                else:
+                    df = pd.read_excel(temp_path)
+
+            # Validate DataFrame
+            if df is None or len(df) == 0:
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail="Sheet is empty.")
+
+            # Validate query
+            if not query or query.strip() == "":
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail="Query is empty.")
+
+            # Execute query
+            results = query_generator.execute_query(df, query)
+
+            # Check for errors
+            if "_error" in results:
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail=f"Query error: {results['_error']}")
+
+            # Cleanup
+            temp_path.unlink()
+
+            return {
+                "success": True,
+                "results": results,
+                "row_count": len(df),
+                "sheet_name": sheet_name,
+                "query": query
+            }
+
+        except HTTPException:
+            raise
+        except Exception as e:
+            if temp_path.exists():
+                temp_path.unlink()
+            raise HTTPException(status_code=400, detail=f"Query execution failed: {str(e)}")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/test-query")
 async def test_query(
     file: UploadFile,
-    query: str = Form(...)
+    query: str = Form(...),
+    sheet_name: str = Form(None)
 ) -> Dict[str, Any]:
     """
     Test/preview query results before full validation
@@ -753,6 +931,7 @@ async def test_query(
     Args:
         file: Excel or CSV file to test query against
         query: SQL-like query to execute
+        sheet_name: Optional sheet name for Excel files (uses first sheet if not provided)
 
     Returns:
         Query execution results for preview
@@ -774,10 +953,30 @@ async def test_query(
             if file.filename.endswith('.csv'):
                 df = pd.read_csv(temp_path)
             else:
-                df = pd.read_excel(temp_path)
+                # For Excel files, load specific sheet if provided
+                if sheet_name:
+                    df = pd.read_excel(temp_path, sheet_name=sheet_name)
+                else:
+                    df = pd.read_excel(temp_path)
+
+            # Validate DataFrame is not empty
+            if df is None or len(df) == 0:
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail="File is empty. Cannot preview query.")
+
+            # Validate query is not empty
+            if not query or query.strip() == "":
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail="Query is empty. Please provide a valid query.")
 
             # Execute query
             results = query_generator.execute_query(df, query)
+
+            # Check if execution returned errors
+            if "_error" in results:
+                error_msg = results["_error"]
+                temp_path.unlink()
+                raise HTTPException(status_code=400, detail=f"Query syntax error: {error_msg}")
 
             # Cleanup temp file
             temp_path.unlink()
@@ -789,6 +988,8 @@ async def test_query(
                 "query": query
             }
 
+        except HTTPException:
+            raise
         except Exception as e:
             # Cleanup on error
             if temp_path.exists():
@@ -797,6 +998,9 @@ async def test_query(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# Power BI validation endpoint removed - feature deprecated
 
 
 @router.get("/config/users")
@@ -826,3 +1030,98 @@ async def get_users_config() -> Dict[str, Any]:
         return config
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error loading user config: {str(e)}")
+
+
+@router.post("/validate/v2", response_model=FileValidationResponse)
+async def validate_v2(
+    source_file: UploadFile = File(...),
+    target_file: UploadFile = File(...),
+    output_name: str = Form(...),
+    config_mode: str = Form("default"),  # default, strict, fast, memory
+    category: Optional[str] = Form(""),
+    dev_cycle: Optional[str] = Form(""),
+    developer: Optional[str] = Form(""),
+    qa: Optional[str] = Form(""),
+    business_user: Optional[str] = Form(""),
+):
+    """
+    Validate files using Enterprise Validation Framework v2.0
+
+    NEW ENDPOINT - Uses optimized v2 validation engine with:
+    - Position-independent matching (O(n) complexity)
+    - Multi-stage hash matching (exact + normalized)
+    - Fuzzy column name mapping
+    - Warning classification (case, space, numeric format differences)
+    - Comprehensive duplicate detection
+    - High performance (6,750 rows/sec for 50K rows)
+
+    Args:
+        source_file: Source file (Excel or CSV)
+        target_file: Target file (Excel or CSV)
+        output_name: Name for the output report
+        config_mode: Validation mode (default|strict|fast|memory)
+        metadata: Optional job metadata
+
+    Returns:
+        FileValidationResponse with job_id and status
+    """
+    # Validate file types
+    if not source_file.filename or not target_file.filename:
+        raise HTTPException(status_code=400, detail="Both source and target files are required")
+
+    valid_extensions = ('.xlsx', '.xls', '.csv')
+    if not source_file.filename.endswith(valid_extensions):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid source file type. Supported: Excel (.xlsx, .xls) or CSV (.csv)"
+        )
+    if not target_file.filename.endswith(valid_extensions):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid target file type. Supported: Excel (.xlsx, .xls) or CSV (.csv)"
+        )
+
+    # Generate job ID
+    job_id = str(uuid.uuid4())
+
+    # Create job directory
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(exist_ok=True)
+
+    try:
+        # Save uploaded files
+        source_path = job_dir / source_file.filename
+        target_path = job_dir / target_file.filename
+
+        with source_path.open("wb") as buffer:
+            shutil.copyfileobj(source_file.file, buffer)
+
+        with target_path.open("wb") as buffer:
+            shutil.copyfileobj(target_file.file, buffer)
+
+        # Start v2 validation (async)
+        await validation_service.validate_v2(
+            job_id=job_id,
+            source_path=str(source_path),
+            target_path=str(target_path),
+            output_name=output_name,
+            config_mode=config_mode,
+            metadata={
+                'category': category or '',
+                'dev_cycle': dev_cycle or '',
+                'developer': developer or '',
+                'qa': qa or '',
+                'business_user': business_user or '',
+            }
+        )
+
+        return FileValidationResponse(
+            job_id=job_id,
+            status="queued",
+            message=f"Validation v2 job {job_id} queued successfully (mode: {config_mode})",
+        )
+
+    except Exception as e:
+        # Cleanup on error
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Error processing files: {str(e)}")

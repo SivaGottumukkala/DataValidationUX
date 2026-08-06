@@ -20,9 +20,14 @@ from app.models.validation_models import (
     SheetResult,
 )
 from app.services.cli_integration import CLIIntegration
+from app.services.cli_integration_framework import CLIIntegrationFramework  # NEW - Framework version
 from app.services.query_generator import query_generator  # NEW
 from app.db.session import get_db_manager
 from app.db.repository import JobRepository
+
+
+# Feature flag: Set to True to use new framework, False for legacy
+USE_FRAMEWORK = True  # Test with proper conversion
 
 
 class ValidationService:
@@ -42,7 +47,14 @@ class ValidationService:
 
         # In-memory cache for fast access
         self.jobs: Dict[str, Dict[str, Any]] = {}
-        self.cli = CLIIntegration()
+
+        # Choose integration based on feature flag
+        if USE_FRAMEWORK:
+            print("[FRAMEWORK] Using new validation framework")
+            self.cli = CLIIntegrationFramework()
+        else:
+            print("[LEGACY] Using legacy validation")
+            self.cli = CLIIntegration()
 
         # Load jobs from database
         self._load_jobs()
@@ -241,6 +253,8 @@ class ValidationService:
         asyncio.create_task(self._run_pdf_batch_validation(job_id))
 
         return 0  # Will be updated when job runs
+
+    # Power BI validation method removed - feature deprecated
 
     def _aggregate_batch_results(self, job: Dict[str, Any]) -> Dict[str, Any]:
         """Aggregate results from batch validation"""
@@ -564,6 +578,7 @@ class ValidationService:
                 'csv-batch': 0,
                 'pdf-single': 0,
                 'pdf-batch': 0,
+                'powerbi-multisheet': 0,
             }
         }
 
@@ -753,25 +768,25 @@ class ValidationService:
             job['progress'] = 0
             job['message'] = 'Out of memory'
             job['error'] = 'Files are too large - system ran out of memory. Please try with smaller files or use the large-scale validation feature for files over 100MB.'
-            print(f"❌ Memory error in job {job_id}: {e}")
+            print(f"[ERROR] Memory error in job {job_id}: {e}")
         except FileNotFoundError as e:
             job['status'] = 'failed'
             job['progress'] = 0
             job['message'] = 'File not found'
             job['error'] = f'Could not find one or both files. They may have been moved or deleted. Error: {str(e)}'
-            print(f"❌ File not found in job {job_id}: {e}")
+            print(f"[ERROR] File not found in job {job_id}: {e}")
         except PermissionError as e:
             job['status'] = 'failed'
             job['progress'] = 0
             job['message'] = 'Permission denied'
             job['error'] = f'Cannot access files due to permission restrictions. Ensure files are not open in another program. Error: {str(e)}'
-            print(f"❌ Permission error in job {job_id}: {e}")
+            print(f"[ERROR] Permission error in job {job_id}: {e}")
         except pd.errors.ParserError as e:
             job['status'] = 'failed'
             job['progress'] = 0
             job['message'] = 'File parsing error'
             job['error'] = f'Cannot parse files - they may be corrupted or have invalid formatting. Please verify files are valid Excel/CSV documents. Error: {str(e)}'
-            print(f"❌ Parser error in job {job_id}: {e}")
+            print(f"[ERROR] Parser error in job {job_id}: {e}")
         except Exception as e:
             job['status'] = 'failed'
             job['progress'] = 0
@@ -794,7 +809,7 @@ class ValidationService:
                 job['message'] = 'Validation error'
                 job['error'] = f'Unexpected error during validation. Please check your files and try again. If the issue persists, contact support. Error: {error_msg}'
 
-            print(f"❌ Error in job {job_id}: {error_msg}")
+            print(f"[ERROR] Error in job {job_id}: {error_msg}")
 
         finally:
             job['updated_at'] = datetime.now()
@@ -856,6 +871,10 @@ class ValidationService:
                 'error': str(e),
                 'query': custom_query
             }
+
+    # Power BI validation runner removed - feature deprecated
+
+    # Power BI report generator removed - feature deprecated
 
     async def _run_excel_batch_validation(self, job_id: str):
         """Background task to run Excel batch validation"""
@@ -1037,3 +1056,69 @@ class ValidationService:
         finally:
             job['updated_at'] = datetime.now()
             self._save_job(job_id)
+
+    async def validate_v2(
+        self,
+        job_id: str,
+        source_path: str,
+        target_path: str,
+        output_name: str,
+        config_mode: str = 'default',
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """Start validation using Enterprise Framework v2"""
+        self.jobs[job_id] = {
+            'job_id': job_id,
+            'validation_type': 'v2',
+            'status': 'queued',
+            'progress': 0,
+            'message': 'Validation queued...',
+            'source_path': source_path,
+            'target_path': target_path,
+            'output_name': output_name,
+            'config_mode': config_mode,
+            'created_at': datetime.now(),
+            'updated_at': datetime.now(),
+            'metadata': metadata or {}
+        }
+        self._save_job(job_id)
+        asyncio.create_task(self._run_v2_validation(job_id))
+
+    async def _run_v2_validation(self, job_id: str):
+        """Background task to run v2 validation"""
+        import subprocess
+        import sys
+        try:
+            job = self.jobs[job_id]
+            job['status'] = 'processing'
+            job['progress'] = 10
+            job['message'] = 'Starting v2 validation...'
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+            output_dir = Path(job['source_path']).parent
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            output_path = output_dir / f"{job['output_name']}_{timestamp}_v2.xlsx"
+            v2_script = self.backend_dir / "validate_v2.py"
+            cmd = [sys.executable, str(v2_script), job['source_path'], job['target_path'], '--output', str(output_path), '--config', job['config_mode']]
+            job['progress'] = 30
+            job['message'] = f'Running v2 validation ({job["config_mode"]} mode)...'
+            self._save_job(job_id)
+            result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=300)
+            if result.returncode in [0, 1]:
+                job['status'] = 'completed'
+                job['progress'] = 100
+                job['message'] = 'V2 validation completed'
+                job['report_path'] = str(output_path)
+                job['report_filename'] = output_path.name
+                job['completed_at'] = datetime.now()
+                job['duration_seconds'] = (job['completed_at'] - job['created_at']).total_seconds()
+            else:
+                job['status'] = 'failed'
+                job['error'] = f'V2 validation failed: {result.stderr or result.stdout}'
+        except Exception as e:
+            job['status'] = 'failed'
+            job['error'] = f'V2 validation error: {str(e)}'
+        finally:
+            job['updated_at'] = datetime.now()
+            self._save_job(job_id)
+
