@@ -123,8 +123,6 @@ const Dashboard: React.FC = () => {
       return details.filter((job: any) => {
         if (filterType === 'excel') return job.type.includes('excel')
         if (filterType === 'csv') return job.type.includes('csv')
-        if (filterType === 'pdf') return job.type.includes('pdf')
-        if (filterType === 'database') return job.type.includes('database')
         return true
       })
     }
@@ -226,18 +224,6 @@ const Dashboard: React.FC = () => {
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <DatasetIcon sx={{ fontSize: 20, color: '#14b8a6' }} />
                 <span>CSV</span>
-              </Box>
-            </MenuItem>
-            <MenuItem value="pdf">
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <PictureAsPdfIcon sx={{ fontSize: 20, color: '#f59e0b' }} />
-                <span>PDF</span>
-              </Box>
-            </MenuItem>
-            <MenuItem value="database">
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <StorageIcon sx={{ fontSize: 20, color: '#8b5cf6' }} />
-                <span>Database</span>
               </Box>
             </MenuItem>
           </Select>
@@ -383,6 +369,53 @@ const Dashboard: React.FC = () => {
               </Paper>
             </Grid>
           </Grid>
+
+          {/* Validation Type Breakdown */}
+          {filteredStats && filteredStats.by_type && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, mb: 2, fontSize: '1rem' }}>
+                📋 Validation Types
+              </Typography>
+              <Grid container spacing={2}>
+                {filteredStats.by_type['excel-single'] > 0 && (
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Paper elevation={0} sx={{ p: 2, textAlign: 'center', border: '1px solid', borderColor: 'divider' }}>
+                      <TableChartIcon color="primary" sx={{ fontSize: 32, mb: 1 }} />
+                      <Typography variant="h5" sx={{ fontWeight: 600 }}>{filteredStats.by_type['excel-single']}</Typography>
+                      <Typography variant="caption" color="text.secondary">Excel Single</Typography>
+                    </Paper>
+                  </Grid>
+                )}
+                {filteredStats.by_type['csv-single'] > 0 && (
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Paper elevation={0} sx={{ p: 2, textAlign: 'center', border: '1px solid', borderColor: 'divider' }}>
+                      <DatasetIcon color="success" sx={{ fontSize: 32, mb: 1 }} />
+                      <Typography variant="h5" sx={{ fontWeight: 600 }}>{filteredStats.by_type['csv-single']}</Typography>
+                      <Typography variant="caption" color="text.secondary">CSV Single</Typography>
+                    </Paper>
+                  </Grid>
+                )}
+                {filteredStats.by_type['excel-batch'] > 0 && (
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Paper elevation={0} sx={{ p: 2, textAlign: 'center', border: '1px solid', borderColor: 'divider' }}>
+                      <AllInclusiveIcon color="secondary" sx={{ fontSize: 32, mb: 1 }} />
+                      <Typography variant="h5" sx={{ fontWeight: 600 }}>{filteredStats.by_type['excel-batch']}</Typography>
+                      <Typography variant="caption" color="text.secondary">Excel Batch</Typography>
+                    </Paper>
+                  </Grid>
+                )}
+                {filteredStats.by_type['csv-batch'] > 0 && (
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Paper elevation={0} sx={{ p: 2, textAlign: 'center', border: '1px solid', borderColor: 'divider' }}>
+                      <AllInclusiveIcon color="warning" sx={{ fontSize: 32, mb: 1 }} />
+                      <Typography variant="h5" sx={{ fontWeight: 600 }}>{filteredStats.by_type['csv-batch']}</Typography>
+                      <Typography variant="caption" color="text.secondary">CSV Batch</Typography>
+                    </Paper>
+                  </Grid>
+                )}
+              </Grid>
+            </Box>
+          )}
 
           {/* Detailed Tables */}
           <Box sx={{ mt: 3 }}>

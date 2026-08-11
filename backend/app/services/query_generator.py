@@ -43,13 +43,22 @@ class QueryGenerator:
               MAX(Sales) as max_sales
             FROM data
         """
+        # Validate DataFrame is not empty
+        if df is None or len(df) == 0:
+            return "SELECT\n  COUNT(*) as row_count\nFROM data"
+
         query_parts = ["SELECT"]
 
         # Always include row count
-        query_parts.append("  COUNT(*) as row_count,")
+        query_parts.append("\n  COUNT(*) as row_count")
 
         # Get numeric columns for aggregation
         numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+
+        # If no numeric columns, return COUNT only
+        if not numeric_cols:
+            query_parts.append("FROM data")
+            return "\n".join(query_parts)
 
         # Limit to first N columns to keep query manageable
         numeric_cols = numeric_cols[:self.max_columns]
@@ -57,18 +66,17 @@ class QueryGenerator:
         # Generate aggregation functions for each numeric column
         for i, col in enumerate(numeric_cols):
             safe_col_name = self._sanitize_column_name(col)
-            is_last = (i == len(numeric_cols) - 1)
-            comma = "" if is_last else ","
 
-            # Add multiple aggregation functions
-            query_parts.append(f"  SUM({col}) as sum_{safe_col_name},")
-            query_parts.append(f"  AVG({col}) as avg_{safe_col_name},")
-            query_parts.append(f"  MIN({col}) as min_{safe_col_name},")
-            query_parts.append(f"  MAX({col}) as max_{safe_col_name}{comma}")
+            # Add multiple aggregation functions (comma-prefixed as they follow row_count)
+            query_parts.append(f",\n  SUM({col}) as sum_{safe_col_name}")
+            query_parts.append(f",\n  AVG({col}) as avg_{safe_col_name}")
+            query_parts.append(f",\n  MIN({col}) as min_{safe_col_name}")
+            query_parts.append(f",\n  MAX({col}) as max_{safe_col_name}")
 
-        query_parts.append("FROM data")
+        query_parts.append("\nFROM data")
 
-        return "\n".join(query_parts)
+        # Join with empty string since commas are already in the parts
+        return "".join(query_parts)
 
     def generate_query_suggestions(self, df: pd.DataFrame) -> List[Dict[str, str]]:
         """

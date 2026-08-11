@@ -1,0 +1,649 @@
+================================================================================
+ENTERPRISE VALIDATION v2 - PERFORMANCE BENCHMARKS
+================================================================================
+
+================================================================================
+BENCHMARK: 1,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 1,000 rows
+Target: 960 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 1000 rows x 10 columns
+Target: 960 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 1000 + 960 rows...
+  Signatures generated in 0.15s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 1000
+  Target rows: 960
+  Target unique signatures: 960
+  Exact matches: 922
+  Unmatched source: 78
+  Unmatched target: 38
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 78
+  Remaining target: 38
+  Target unique normalized signatures: 38
+  Warning matches: 28
+  Still unmatched source: 50
+  Still unmatched target: 10
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 922
+Total warning matches: 28
+Final unmatched source: 50
+Final unmatched target: 10
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 116
+  Analysis completed in 0.01s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 0.23s
+Throughput: 4322 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 0.23s
+  Throughput: 4,322 rows/sec
+  Exact matches: 922
+  Warning matches: 28
+  Missing: 50
+  Extra: 10
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 5,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 5,000 rows
+Target: 4,800 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 5000 rows x 10 columns
+Target: 4800 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 5000 + 4800 rows...
+  Signatures generated in 0.59s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 5000
+  Target rows: 4800
+  Target unique signatures: 4800
+  Exact matches: 4608
+  Unmatched source: 392
+  Unmatched target: 192
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 392
+  Remaining target: 192
+  Target unique normalized signatures: 192
+  Warning matches: 142
+  Still unmatched source: 250
+  Still unmatched target: 50
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 4608
+Total warning matches: 142
+Final unmatched source: 250
+Final unmatched target: 50
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 584
+  Analysis completed in 0.03s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 1.07s
+Throughput: 4681 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 1.07s
+  Throughput: 4,681 rows/sec
+  Exact matches: 4,608
+  Warning matches: 142
+  Missing: 250
+  Extra: 50
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 10,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 10,000 rows
+Target: 9,600 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 10000 rows x 10 columns
+Target: 9600 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 10000 + 9600 rows...
+  Signatures generated in 1.12s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 10000
+  Target rows: 9600
+  Target unique signatures: 9600
+  Exact matches: 9215
+  Unmatched source: 785
+  Unmatched target: 385
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 785
+  Remaining target: 385
+  Target unique normalized signatures: 385
+  Warning matches: 285
+  Still unmatched source: 500
+  Still unmatched target: 100
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 9215
+Total warning matches: 285
+Final unmatched source: 500
+Final unmatched target: 100
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 1170
+  Analysis completed in 0.08s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 1.9s
+Throughput: 5261 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 1.90s
+  Throughput: 5,261 rows/sec
+  Exact matches: 9,215
+  Warning matches: 285
+  Missing: 500
+  Extra: 100
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 50,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 50,000 rows
+Target: 48,000 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 50000 rows x 10 columns
+Target: 48000 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 50000 + 48000 rows...
+  Signatures generated in 4.66s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 50000
+  Target rows: 48000
+  Target unique signatures: 48000
+  Exact matches: 46075
+  Unmatched source: 3925
+  Unmatched target: 1925
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 3925
+  Remaining target: 1925
+  Target unique normalized signatures: 1925
+  Warning matches: 1425
+  Still unmatched source: 2500
+  Still unmatched target: 500
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 46075
+Total warning matches: 1425
+Final unmatched source: 2500
+Final unmatched target: 500
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 5850
+  Analysis completed in 0.41s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 8.54s
+Throughput: 5857 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 8.55s
+  Throughput: 5,857 rows/sec
+  Exact matches: 46,075
+  Warning matches: 1,425
+  Missing: 2,500
+  Extra: 500
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 100,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 100,000 rows
+Target: 96,000 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 100000 rows x 10 columns
+Target: 96000 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 100000 + 96000 rows...
+  Signatures generated in 8.54s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 100000
+  Target rows: 96000
+  Target unique signatures: 96000
+  Exact matches: 92150
+  Unmatched source: 7850
+  Unmatched target: 3850
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 7850
+  Remaining target: 3850
+  Target unique normalized signatures: 3850
+  Warning matches: 2850
+  Still unmatched source: 5000
+  Still unmatched target: 1000
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 92150
+Total warning matches: 2850
+Final unmatched source: 5000
+Final unmatched target: 1000
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 11700
+  Analysis completed in 1.03s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 16.94s
+Throughput: 5902 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 16.97s
+  Throughput: 5,902 rows/sec
+  Exact matches: 92,150
+  Warning matches: 2,850
+  Missing: 5,000
+  Extra: 1,000
+  Validation: 95.0%
+
+================================================================================
+MODE COMPARISON (50K rows)
+================================================================================
+
+================================================================================
+BENCHMARK: 50,000 rows (default mode)
+================================================================================
+Creating datasets...
+Source: 50,000 rows
+Target: 48,000 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 50000 rows x 10 columns
+Target: 48000 rows x 10 columns
+Strategy: three_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 50000 + 48000 rows...
+  Signatures generated in 4.13s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 50000
+  Target rows: 48000
+  Target unique signatures: 48000
+  Exact matches: 46075
+  Unmatched source: 3925
+  Unmatched target: 1925
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 3925
+  Remaining target: 1925
+  Target unique normalized signatures: 1925
+  Warning matches: 1425
+  Still unmatched source: 2500
+  Still unmatched target: 500
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 46075
+Total warning matches: 1425
+Final unmatched source: 2500
+Final unmatched target: 500
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 5850
+  Analysis completed in 0.39s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 7.58s
+Throughput: 6596 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 7.61s
+  Throughput: 6,596 rows/sec
+  Exact matches: 46,075
+  Warning matches: 1,425
+  Missing: 2,500
+  Extra: 500
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 50,000 rows (fast mode)
+================================================================================
+Creating datasets...
+Source: 50,000 rows
+Target: 48,000 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 50000 rows x 10 columns
+Target: 48000 rows x 10 columns
+Strategy: two_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 50000 + 48000 rows...
+  Signatures generated in 4.09s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 50000
+  Target rows: 48000
+  Target unique signatures: 48000
+  Exact matches: 46075
+  Unmatched source: 3925
+  Unmatched target: 1925
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 3925
+  Remaining target: 1925
+  Target unique normalized signatures: 1925
+  Warning matches: 1425
+  Still unmatched source: 2500
+  Still unmatched target: 500
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 46075
+Total warning matches: 1425
+Final unmatched source: 2500
+Final unmatched target: 500
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 5850
+  Analysis completed in 0.36s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 7.66s
+Throughput: 6525 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 7.67s
+  Throughput: 6,525 rows/sec
+  Exact matches: 46,075
+  Warning matches: 1,425
+  Missing: 2,500
+  Extra: 500
+  Validation: 95.0%
+
+================================================================================
+BENCHMARK: 50,000 rows (strict mode)
+================================================================================
+Creating datasets...
+Source: 50,000 rows
+Target: 48,000 rows
+
+Running validation...
+
+================================================================================
+ENTERPRISE AUDIT VALIDATION PLATFORM v2.0
+================================================================================
+Source: 50000 rows x 10 columns
+Target: 48000 rows x 10 columns
+Strategy: three_stage
+================================================================================
+
+[STEP 1] Column mapping...
+  Mapped: 10 columns
+  Unmapped source: 0
+  Unmapped target: 0
+
+[STEP 2] Generating signatures for 50000 + 48000 rows...
+  Signatures generated in 4.46s
+
+================================================================================
+MULTI-STAGE MATCHING ENGINE
+================================================================================
+
+[STAGE 1] Exact hash matching...
+  Source rows: 50000
+  Target rows: 48000
+  Target unique signatures: 48000
+  Exact matches: 46075
+  Unmatched source: 3925
+  Unmatched target: 1925
+
+[STAGE 2] Normalized hash matching (warnings)...
+  Remaining source: 3925
+  Remaining target: 1925
+  Target unique normalized signatures: 1925
+  Warning matches: 1425
+  Still unmatched source: 2500
+  Still unmatched target: 500
+
+================================================================================
+MATCHING COMPLETE
+================================================================================
+Total exact matches: 46075
+Total warning matches: 1425
+Final unmatched source: 2500
+Final unmatched target: 500
+================================================================================
+
+
+[STEP 4] Analyzing duplicates...
+  Duplicate signatures: 5850
+  Analysis completed in 0.33s
+
+================================================================================
+VALIDATION COMPLETE
+================================================================================
+Duration: 7.85s
+Throughput: 6370 rows/second
+Validation Success: 95.0%
+================================================================================
+
+
+[RESULTS]
+  Duration: 7.87s
+  Throughput: 6,370 rows/sec
+  Exact matches: 46,075
+  Warning matches: 1,425
+  Missing: 2,500
+  Extra: 500
+  Validation: 95.0%
+
+================================================================================
+PERFORMANCE SUMMARY
+================================================================================
+Rows         Mode       Duration     Throughput      Validation  
+--------------------------------------------------------------------------------
+     1,000  fast             0.23s         4,322/s        95.0%
+     5,000  fast             1.07s         4,681/s        95.0%
+    10,000  fast             1.90s         5,261/s        95.0%
+    50,000  fast             8.55s         5,857/s        95.0%
+   100,000  fast            16.97s         5,902/s        95.0%
+    50,000  default          7.61s         6,596/s        95.0%
+    50,000  fast             7.67s         6,525/s        95.0%
+    50,000  strict           7.87s         6,370/s        95.0%
+================================================================================
+
+[PROJECTION]
+  Based on 100,000 rows in 16.97s
+  Estimated 1M rows: 169.7s
+Traceback (most recent call last):
+  File "C:\MyProjects\DataValidationUX\backend\test_performance_benchmarks.py", line 143, in <module>
+    print(f"  \u26a0\ufe0f  Above target ({extrapolated_1m:.1f}s vs 60s)")
+  File "C:\Program Files\Python311\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 2-3: character maps to <undefined>

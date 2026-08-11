@@ -51,7 +51,7 @@ def safe_sheet_name(name: str, suffix: str = "", max_length: int = 31) -> str:
 
 
 def safe_value(val):
-    """Convert value to Excel-safe format"""
+    """Convert value to Excel-safe format, escaping formula characters"""
     if pd.isna(val):
         return ""
     elif isinstance(val, (int, float)):
@@ -61,7 +61,11 @@ def safe_value(val):
     elif isinstance(val, (pd.Timestamp, datetime)):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     else:
-        return str(val)
+        str_val = str(val)
+        # Escape formula characters to prevent Excel formula injection
+        if str_val and str_val[0] in ('=', '+', '-', '@'):
+            return "'" + str_val
+        return str_val
 
 
 def add_dataframe_to_sheet(ws, df, title, header_fill):
@@ -76,7 +80,8 @@ def add_dataframe_to_sheet(ws, df, title, header_fill):
 
     # Add headers
     headers = list(df.columns)
-    ws.append(headers)
+    safe_headers = [safe_value(h) for h in headers]
+    ws.append(safe_headers)
     header_row = ws.max_row
 
     for col_idx, cell in enumerate(ws[header_row], 1):
@@ -179,8 +184,16 @@ def validate_user_friendly(source_file: str, target_file: str, output_name: str,
                 if 'Unnamed: 0' in target_df.columns:
                     target_df = target_df.drop(columns=['Unnamed: 0'])
 
-            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns")
-            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns")
+            # Remove completely blank rows from both dataframes
+            source_df = source_df.dropna(how='all')
+            target_df = target_df.dropna(how='all')
+
+            # Reset index after dropping rows
+            source_df = source_df.reset_index(drop=True)
+            target_df = target_df.reset_index(drop=True)
+
+            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns (after removing blank rows)")
+            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns (after removing blank rows)")
 
             # Validate - orchestrator handles column alignment
             result = orchestrator.validate(source_df, target_df, key_columns=key_columns)
@@ -274,7 +287,8 @@ def validate_user_friendly(source_file: str, target_file: str, output_name: str,
 
                 # Headers
                 headers = ["Src Row", "Tgt Row", "Type"] + list(source_df.columns)
-                ws_comp.append(headers)
+                safe_headers = [safe_value(h) for h in headers]
+                ws_comp.append(safe_headers)
                 header_row = ws_comp.max_row
                 for cell in ws_comp[header_row]:
                     cell.fill = HEADER_FILL

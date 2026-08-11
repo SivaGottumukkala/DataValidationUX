@@ -20,6 +20,8 @@ import time
 
 from audit_framework_v2 import EnterpriseValidator, ValidationConfig
 from audit_framework_v2.reporters.excel_reporter import EnterpriseExcelReporter
+from audit_framework_v2.reporters.v1_format_reporter import V1FormatReporter  # NEW - V1 format
+from audit_framework_v2.utils import smart_read_excel, smart_read_csv
 
 
 # Global verbose flag
@@ -58,7 +60,7 @@ def load_file(filepath: str, sheet_name: str = None) -> pd.DataFrame:
         if path.suffix.lower() in ['.xlsx', '.xls']:
             if sheet_name:
                 log(f"Reading sheet: {sheet_name}")
-                df = pd.read_excel(filepath, sheet_name=sheet_name)
+                df = smart_read_excel(filepath, sheet_name=sheet_name)
             else:
                 # Try to read first sheet
                 xl = pd.ExcelFile(filepath)
@@ -66,23 +68,11 @@ def load_file(filepath: str, sheet_name: str = None) -> pd.DataFrame:
                     print(f"  Available sheets: {xl.sheet_names}")
                     print(f"  Using first sheet: {xl.sheet_names[0]}")
                 log(f"Reading first sheet: {xl.sheet_names[0]}")
-                df = pd.read_excel(filepath, sheet_name=0)
+                df = smart_read_excel(filepath, sheet_name=0)
 
         elif path.suffix.lower() == '.csv':
             log("Reading CSV file...")
-            # Try different encodings
-            encodings = ['utf-8', 'latin-1', 'cp1252']
-            df = None
-            for enc in encodings:
-                try:
-                    df = pd.read_csv(filepath, encoding=enc)
-                    log(f"Successfully read with encoding: {enc}")
-                    break
-                except UnicodeDecodeError:
-                    continue
-
-            if df is None:
-                raise ValueError("Could not read CSV with any common encoding")
+            df = smart_read_csv(filepath)
 
         else:
             raise ValueError(f"Unsupported file format: {path.suffix}. Use .xlsx, .xls, or .csv")
@@ -370,7 +360,7 @@ Available configs:
 
     # Single validation mode
     print("="*80)
-    print("ENTERPRISE VALIDATION CLI v2.0")
+    print("ENTERPRISE VALIDATION CLI v2.0 - MULTI-SHEET")
     print("="*80)
     print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"Config: {args.config}")
@@ -381,42 +371,108 @@ Available configs:
     print("="*80 + "\n")
 
     try:
-        # Load files
-        source_df = load_file(args.source, args.source_sheet)
-        target_df = load_file(args.target, args.target_sheet)
+        # Check if files are Excel (multi-sheet support)
+        source_path = Path(args.source)
+        target_path = Path(args.target)
 
-        print()
+        if source_path.suffix.lower() in ['.xlsx', '.xls'] and target_path.suffix.lower() in ['.xlsx', '.xls']:
+            # Multi-sheet validation
+            print("[MULTI-SHEET MODE] Detecting common sheets...")
 
-        # Get configuration
-        config = get_config(args.config)
+            xl_source = pd.ExcelFile(args.source)
+            xl_target = pd.ExcelFile(args.target)
 
-        # Run validation
-        result = validate_pair(source_df, target_df, config, args)
+            common_sheets = set(xl_source.sheet_names) & set(xl_target.sheet_names)
 
-        # Generate Excel report
-        if not args.no_report:
-            if args.output:
-                output_path = args.output
-            else:
-                timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-                source_name = Path(args.source).stem
-                target_name = Path(args.target).stem
-                output_path = f"validation_report_{source_name}_vs_{target_name}_{timestamp}.xlsx"
+            if not common_sheets:
+                print(f"[ERROR] No common sheets found!")
+                print(f"  Source sheets: {xl_source.sheet_names}")
+                print(f"  Target sheets: {xl_target.sheet_names}")
+                sys.exit(1)
 
-            print(f"\n[REPORT] Generating Excel report...")
-            reporter = EnterpriseExcelReporter(config)
-            reporter.generate(result, output_path)
+            print(f"  Found {len(common_sheets)} common sheets: {sorted(common_sheets)}")
+            print()
 
-            print(f"\n[SUCCESS] Report saved: {output_path}")
-            print(f"\n   The report contains:")
-            print(f"     1. Summary Dashboard")
-            print(f"     2. Column Mapping")
-            print(f"     3. Exact Matches")
-            print(f"     4. Warning Matches")
-            print(f"     5. Missing Rows")
-            print(f"     6. Extra Rows")
-            print(f"     7. Duplicate Analysis")
-            print(f"     8. Statistics")
+            # Get configuration
+            config = get_config(args.config)
+
+            # Validate each sheet
+            all_results = []
+            for i, sheet_name in enumerate(sorted(common_sheets), 1):
+                print(f"\n{'='*80}")
+                print(f"SHEET {i}/{len(common_sheets)}: {sheet_name}")
+                print(f"{'='*80}")
+
+                # Load sheet data
+                source_df = smart_read_excel(args.source, sheet_name=sheet_name)
+                target_df = smart_read_excel(args.target, sheet_name=sheet_name)
+
+                # Filter empty rows
+                source_df = source_df[~source_df.apply(is_empty_row, axis=1)].reset_index(drop=True)
+                target_df = target_df[~target_df.apply(is_empty_row, axis=1)].reset_index(drop=True)
+
+                print(f"  Source: {len(source_df):,} rows x {len(source_df.columns)} columns")
+                print(f"  Target: {len(target_df):,} rows x {len(target_df.columns)} columns")
+
+                # Run validation
+                result = validate_pair(source_df, target_df, config, args)
+
+                # Store result with sheet name
+                all_results.append({
+                    'sheet_name': sheet_name,
+                    'result': result
+                })
+
+            # Generate multi-sheet Excel report
+            if not args.no_report:
+                if args.output:
+                    output_path = args.output
+                else:
+                    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    source_name = Path(args.source).stem
+                    target_name = Path(args.target).stem
+                    output_path = f"validation_report_{source_name}_vs_{target_name}_{timestamp}.xlsx"
+
+                print(f"\n[REPORT] Generating V1-format multi-sheet Excel report...")
+                reporter = V1FormatReporter(config)
+                reporter.generate_multi_sheet(all_results, output_path, source_path=args.source, target_path=args.target)
+
+                print(f"\n[SUCCESS] Report saved: {output_path}")
+                print(f"\n   The report contains:")
+                print(f"     - Overview (summary of all sheets)")
+                for sheet_result in all_results:
+                    sheet_name = sheet_result['sheet_name']
+                    print(f"     - {sheet_name}_Src, {sheet_name}_Tgt, {sheet_name}_Cmp")
+
+        else:
+            # Single CSV/single sheet mode
+            print("[SINGLE-SHEET MODE]")
+            source_df = load_file(args.source, args.source_sheet)
+            target_df = load_file(args.target, args.target_sheet)
+
+            print()
+
+            # Get configuration
+            config = get_config(args.config)
+
+            # Run validation
+            result = validate_pair(source_df, target_df, config, args)
+
+            # Generate Excel report
+            if not args.no_report:
+                if args.output:
+                    output_path = args.output
+                else:
+                    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    source_name = Path(args.source).stem
+                    target_name = Path(args.target).stem
+                    output_path = f"validation_report_{source_name}_vs_{target_name}_{timestamp}.xlsx"
+
+                print(f"\n[REPORT] Generating V1-format Excel report...")
+                reporter = V1FormatReporter(config)
+                reporter.generate(result, output_path, source_path=args.source, target_path=args.target)
+
+                print(f"\n[SUCCESS] Report saved: {output_path}")
 
         print("\n" + "="*80)
 

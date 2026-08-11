@@ -1,0 +1,937 @@
+/**
+ * PowerBIValidation - Complete Power BI validation with all features visible
+ * Shows file stats, query editor, templates, preview, and results
+ */
+
+import React, { useState, useEffect } from 'react'
+import {
+  Container,
+  Typography,
+  Box,
+  TextField,
+  Button,
+  Grid,
+  Paper,
+  Alert,
+  Chip,
+  Card,
+  CardContent,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Divider,
+} from '@mui/material'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import CodeIcon from '@mui/icons-material/Code'
+import PreviewIcon from '@mui/icons-material/Preview'
+import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh'
+import CompareArrowsIcon from '@mui/icons-material/CompareArrows'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import ErrorIcon from '@mui/icons-material/Error'
+import InfoIcon from '@mui/icons-material/Info'
+import FileUploadZone from '../components/file/FileUploadZone'
+
+const PowerBIValidation: React.FC = () => {
+  const [sourceFile, setSourceFile] = useState<File | null>(null)
+  const [targetFile, setTargetFile] = useState<File | null>(null)
+  const [reportName, setReportName] = useState<string>('')
+  const [sourceKeyColumn, setSourceKeyColumn] = useState<string>('')
+  const [targetKeyColumn, setTargetKeyColumn] = useState<string>('')
+  const [customQuery, setCustomQuery] = useState<string>('')
+  const [error, setError] = useState<string>('')
+
+  // File statistics - now stores array of sheets
+  const [sourceSheets, setSourceSheets] = useState<any[]>([])
+  const [targetSheets, setTargetSheets] = useState<any[]>([])
+  const [sourceStats, setSourceStats] = useState<any>(null)
+  const [targetStats, setTargetStats] = useState<any>(null)
+
+  // Query suggestions
+  const [querySuggestions, setQuerySuggestions] = useState<any[]>([])
+  const [numericColumns, setNumericColumns] = useState<string[]>([])
+
+  // Preview results
+  const [sourcePreview, setSourcePreview] = useState<any>(null)
+  const [targetPreview, setTargetPreview] = useState<any>(null)
+  const [isPreviewLoading, setIsPreviewLoading] = useState<boolean>(false)
+
+  // Final comparison
+  const [comparisonResults, setComparisonResults] = useState<any>(null)
+  const [isValidating, setIsValidating] = useState<boolean>(false)
+
+  const handleSourceFileChange = async (files: File[]) => {
+    const file = files[0] || null
+    setSourceFile(file)
+
+    if (file) {
+      const baseName = file.name.replace(/\.(xlsx|xls|csv)$/i, '')
+      setReportName(baseName)
+      await analyzeWorkbook(file, 'source')
+    } else {
+      setSourceStats(null)
+      setSourceSheets([])
+      setCustomQuery('')
+    }
+
+    setTargetStats(null)
+    setTargetSheets([])
+    setSourcePreview(null)
+    setTargetPreview(null)
+    setComparisonResults(null)
+  }
+
+  const handleTargetFileChange = async (files: File[]) => {
+    const file = files[0] || null
+    setTargetFile(file)
+
+    if (file) {
+      await analyzeWorkbook(file, 'target')
+    } else {
+      setTargetStats(null)
+      setTargetSheets([])
+    }
+
+    setTargetPreview(null)
+    setComparisonResults(null)
+  }
+
+  const analyzeWorkbook = async (file: File, fileType: 'source' | 'target') => {
+    try {
+      console.log(`[DEBUG] Analyzing ${fileType} workbook:`, file.name)
+
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await fetch('http://localhost:8000/api/analyze-workbook', {
+        method: 'POST',
+        body: formData,
+      }).catch(error => {
+        console.error(`[DEBUG] Fetch failed:`, error)
+        throw new Error(`Network error: ${error.message}`)
+      })
+
+      console.log(`[DEBUG] Response status:`, response.status)
+
+      if (!response.ok) {
+        const errorText = await response.text()
+        console.error(`[DEBUG] Response error:`, errorText)
+        throw new Error(`Server error (${response.status})`)
+      }
+
+      const data = await response.json()
+      console.log(`[DEBUG] Workbook analysis result:`, data)
+      console.log(`[DEBUG] Data type check - sheets:`, typeof data.sheets, Array.isArray(data.sheets))
+      console.log(`[DEBUG] Sheets content:`, JSON.stringify(data.sheets, null, 2))
+
+      // Validate data structure
+      if (!data.sheets || !Array.isArray(data.sheets)) {
+        throw new Error('Invalid response: sheets array missing')
+      }
+
+      // Filter out any null/undefined sheets
+      const validSheets = data.sheets.filter((s: any) => s && s.sheet_name)
+      console.log(`[DEBUG] Valid sheets filtered:`, validSheets.length, JSON.stringify(validSheets, null, 2))
+
+      if (fileType === 'source') {
+        setSourceSheets(validSheets)
+        // Set first sheet's query as default
+        if (validSheets.length > 0 && validSheets[0]) {
+          const firstSheet = validSheets[0]
+          setCustomQuery(firstSheet.query || '')
+          setQuerySuggestions(firstSheet.query_suggestions || [])
+          setNumericColumns(firstSheet.numeric_columns || [])
+          if (firstSheet.columns && Array.isArray(firstSheet.columns) && firstSheet.columns.length > 0) {
+            setSourceKeyColumn(firstSheet.columns[0])
+          }
+        }
+        // Calculate total stats with safe access
+        const totalRows = validSheets.reduce((sum: number, s: any) => {
+          const rowCount = typeof s.row_count === 'number' ? s.row_count : 0
+          return sum + rowCount
+        }, 0)
+        setSourceStats({
+          total_sheets: data.total_sheets || validSheets.length,
+          total_rows: totalRows,
+          sheets: validSheets
+        })
+      } else {
+        setTargetSheets(validSheets)
+        if (validSheets.length > 0 && validSheets[0]) {
+          const firstSheet = validSheets[0]
+          if (firstSheet.columns && Array.isArray(firstSheet.columns) && firstSheet.columns.length > 0) {
+            setTargetKeyColumn(firstSheet.columns[0])
+          }
+        }
+        // Calculate total stats with safe access
+        const totalRows = validSheets.reduce((sum: number, s: any) => {
+          const rowCount = typeof s.row_count === 'number' ? s.row_count : 0
+          return sum + rowCount
+        }, 0)
+        setTargetStats({
+          total_sheets: data.total_sheets || validSheets.length,
+          total_rows: totalRows,
+          sheets: validSheets
+        })
+      }
+
+    } catch (err: any) {
+      console.error(`[ERROR] Failed to analyze ${fileType} workbook:`, err)
+      setError(`Error analyzing ${fileType} file: ${err.message}`)
+      // Reset state on error to prevent blank page
+      if (fileType === 'source') {
+        setSourceSheets([])
+        setSourceStats(null)
+      } else {
+        setTargetSheets([])
+        setTargetStats(null)
+      }
+    }
+  }
+
+  const getFileStatistics = async (file: File, fileType: 'source' | 'target') => {
+    try {
+      console.log(`[DEBUG] Analyzing ${fileType} file:`, file.name, file.size, 'bytes')
+
+      const formData = new FormData()
+      formData.append('file', file)
+
+      console.log(`[DEBUG] Sending request to: http://localhost:8000/api/generate-query`)
+
+      const response = await fetch('http://localhost:8000/api/generate-query', {
+        method: 'POST',
+        body: formData,
+      }).catch(error => {
+        console.error(`[DEBUG] Fetch failed:`, error)
+        throw new Error(`Network error: ${error.message}. Backend may not be running or CORS is blocking the request.`)
+      })
+
+      console.log(`[DEBUG] Response status:`, response.status, response.statusText)
+
+      if (!response.ok) {
+        const errorText = await response.text()
+        console.error(`[DEBUG] Response error:`, errorText)
+        let errorData
+        try {
+          errorData = JSON.parse(errorText)
+        } catch {
+          errorData = { detail: errorText }
+        }
+        throw new Error(`Server error (${response.status}): ${errorData.detail || errorText}`)
+      }
+
+      const data = await response.json()
+      console.log(`[DEBUG] Success! Received data:`, data)
+
+      const stats = {
+        row_count: data.row_count,
+        column_count: data.column_count,
+        numeric_columns: data.numeric_columns,
+        columns: data.columns || [],
+        numeric_column_names: data.numeric_column_names || []
+      }
+
+      if (fileType === 'source') {
+        setSourceStats(stats)
+        // Auto-detect first column as key column
+        if (stats.columns.length > 0) {
+          setSourceKeyColumn(stats.columns[0])
+        }
+      } else {
+        setTargetStats(stats)
+        // Auto-detect first column as key column
+        if (stats.columns.length > 0) {
+          setTargetKeyColumn(stats.columns[0])
+        }
+      }
+
+      return stats
+    } catch (err: any) {
+      console.error(`[ERROR] Failed to get ${fileType} file statistics:`, err)
+      const detailedError = `
+Error analyzing ${fileType} file:
+${err.message}
+
+DEBUG INFO:
+- File: ${file.name}
+- Size: ${file.size} bytes
+- Backend URL: http://localhost:8000/api/generate-query
+- Check browser console (F12) for more details
+
+TROUBLESHOOTING:
+1. Is backend running? Test: http://localhost:8000/docs
+2. Check CORS settings in backend config
+3. Check backend logs for errors
+      `.trim()
+      setError(detailedError)
+      return null
+    }
+  }
+
+  const generateQueryFromFile = async (file: File) => {
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await fetch('http://localhost:8000/api/generate-query', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ detail: 'Network error' }))
+        throw new Error(errorData.detail || 'Failed to generate query')
+      }
+
+      const data = await response.json()
+
+      setCustomQuery(data.query)
+      setQuerySuggestions(data.query_suggestions || [])
+      setNumericColumns(data.numeric_column_names || [])
+
+      if (data.warning) {
+        setError(data.warning)
+      }
+
+      console.log('Query generated:', data)
+    } catch (err: any) {
+      console.error('Query generation error:', err)
+      const errorMsg = err.message || 'Unable to generate query. Please check if backend server is running.'
+      setError(`Query Generation Error: ${errorMsg}`)
+    }
+  }
+
+  const handlePreviewSource = async () => {
+    if (!sourceFile || !customQuery) {
+      setError('Please upload source file and generate query first')
+      return
+    }
+
+    setIsPreviewLoading(true)
+    setError('')
+
+    try {
+      const formData = new FormData()
+      formData.append('file', sourceFile)
+      formData.append('query', customQuery)
+
+      const response = await fetch('http://localhost:8000/api/test-query', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ detail: 'Network error' }))
+        throw new Error(errorData.detail || 'Failed to preview source')
+      }
+
+      const data = await response.json()
+      setSourcePreview(data.results)
+    } catch (err: any) {
+      const errorMsg = err.message === 'Failed to fetch'
+        ? 'Cannot connect to server. Please check if backend is running on http://localhost:8000'
+        : err.message
+      setError(`Source Preview Error: ${errorMsg}`)
+      setSourcePreview(null)
+    } finally {
+      setIsPreviewLoading(false)
+    }
+  }
+
+  const handlePreviewTarget = async () => {
+    if (!targetFile || !customQuery) {
+      setError('Please upload target file first')
+      return
+    }
+
+    setIsPreviewLoading(true)
+    setError('')
+
+    try {
+      const formData = new FormData()
+      formData.append('file', targetFile)
+      formData.append('query', customQuery)
+
+      const response = await fetch('http://localhost:8000/api/test-query', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ detail: 'Network error' }))
+        throw new Error(errorData.detail || 'Failed to preview target')
+      }
+
+      const data = await response.json()
+      setTargetPreview(data.results)
+    } catch (err: any) {
+      const errorMsg = err.message === 'Failed to fetch'
+        ? 'Cannot connect to server. Please check if backend is running on http://localhost:8000'
+        : err.message
+      setError(`Target Preview Error: ${errorMsg}`)
+      setTargetPreview(null)
+    } finally {
+      setIsPreviewLoading(false)
+    }
+  }
+
+  const handleValidate = async () => {
+    if (!sourceFile || !targetFile || !customQuery) {
+      setError('Please upload both files and generate query')
+      return
+    }
+
+    setIsValidating(true)
+    setError('')
+    setComparisonResults(null)
+
+    try {
+      const sourceFormData = new FormData()
+      sourceFormData.append('file', sourceFile)
+      sourceFormData.append('query', customQuery)
+
+      const targetFormData = new FormData()
+      targetFormData.append('file', targetFile)
+      targetFormData.append('query', customQuery)
+
+      const [sourceResponse, targetResponse] = await Promise.all([
+        fetch('http://localhost:8000/api/test-query', {
+          method: 'POST',
+          body: sourceFormData,
+        }),
+        fetch('http://localhost:8000/api/test-query', {
+          method: 'POST',
+          body: targetFormData,
+        })
+      ])
+
+      if (!sourceResponse.ok || !targetResponse.ok) {
+        const sourceError = !sourceResponse.ok ? await sourceResponse.json().catch(() => ({})) : null
+        const targetError = !targetResponse.ok ? await targetResponse.json().catch(() => ({})) : null
+
+        if (sourceError) throw new Error(`Source file error: ${sourceError.detail || 'Unknown error'}`)
+        if (targetError) throw new Error(`Target file error: ${targetError.detail || 'Unknown error'}`)
+        throw new Error('Failed to execute query on files')
+      }
+
+      const sourceData = await sourceResponse.json()
+      const targetData = await targetResponse.json()
+
+      const comparison = compareResults(sourceData.results, targetData.results)
+
+      setComparisonResults({
+        source: sourceData.results,
+        target: targetData.results,
+        comparison: comparison,
+        sourceKeyColumn: sourceKeyColumn,
+        targetKeyColumn: targetKeyColumn
+      })
+    } catch (err: any) {
+      const errorMsg = err.message === 'Failed to fetch'
+        ? 'Cannot connect to server. Please check if backend is running on http://localhost:8000'
+        : err.message
+      setError(`Validation Error: ${errorMsg}`)
+    } finally {
+      setIsValidating(false)
+    }
+  }
+
+  const compareResults = (source: any, target: any) => {
+    const details: any[] = []
+    let passed = 0
+    let failed = 0
+    const tolerance = 1.0
+
+    const allKeys = new Set([...Object.keys(source), ...Object.keys(target)])
+
+    allKeys.forEach(key => {
+      if (key.startsWith('_')) return
+
+      const sourceVal = source[key]
+      const targetVal = target[key]
+      const match = valuesMatch(sourceVal, targetVal, tolerance)
+      const variance = calculateVariance(sourceVal, targetVal)
+
+      if (match) passed++
+      else failed++
+
+      details.push({
+        metric: key,
+        source_value: sourceVal,
+        target_value: targetVal,
+        status: match ? 'PASS' : 'FAIL',
+        variance: variance
+      })
+    })
+
+    return {
+      total_checks: allKeys.size,
+      passed: passed,
+      failed: failed,
+      match_percentage: allKeys.size > 0 ? (passed / allKeys.size * 100) : 0,
+      details: details
+    }
+  }
+
+  const valuesMatch = (val1: any, val2: any, tolerance: number) => {
+    if (val1 === val2) return true
+    if (val1 == null || val2 == null) return val1 === val2
+    if (typeof val1 === 'number' && typeof val2 === 'number') {
+      if (val1 === 0 && val2 === 0) return true
+      if (val1 === 0 || val2 === 0) return Math.abs(val1 - val2) < 0.01
+      const variancePct = Math.abs(val1 - val2) / Math.abs(val1) * 100
+      return variancePct <= tolerance
+    }
+    return false
+  }
+
+  const calculateVariance = (val1: any, val2: any) => {
+    if (val1 == null || val2 == null) return null
+    if (typeof val1 === 'number' && typeof val2 === 'number') {
+      if (val1 === 0) return null
+      return Math.abs(val1 - val2) / Math.abs(val1) * 100
+    }
+    return null
+  }
+
+  const handleReset = () => {
+    setSourceFile(null)
+    setTargetFile(null)
+    setReportName('')
+    setSourceKeyColumn('')
+    setTargetKeyColumn('')
+    setCustomQuery('')
+    setError('')
+    setQuerySuggestions([])
+    setNumericColumns([])
+    setSourceStats(null)
+    setTargetStats(null)
+    setSourcePreview(null)
+    setTargetPreview(null)
+    setComparisonResults(null)
+  }
+
+  // Column stats removed - now displayed per-sheet in the comparison section below
+
+  return (
+    <Container maxWidth="xl" sx={{ py: 3 }}>
+      <Box sx={{ mb: 3 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Typography variant="h5" gutterBottom sx={{ fontWeight: 600, mb: 0 }}>
+            Power BI Query Validation
+          </Typography>
+          <Chip label="v2.0" size="small" color="primary" />
+        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          Compare BOBJ source and Power BI target using aggregation queries
+        </Typography>
+      </Box>
+
+      <Grid container spacing={3}>
+        {/* LEFT PANEL - Upload & Query */}
+        <Grid item xs={12} md={5}>
+          <Paper elevation={0} sx={{ p: 3, mb: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+            <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 600 }}>
+              📁 Upload Files
+            </Typography>
+
+            <Box sx={{ mb: 3 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                <Typography variant="subtitle2" color="primary" sx={{ fontWeight: 600 }}>
+                  📄 Source File (BOBJ)
+                </Typography>
+                {sourceKeyColumn && (
+                  <Chip label={`Key: ${sourceKeyColumn}`} size="small" color="primary" variant="outlined" />
+                )}
+              </Box>
+              <FileUploadZone label="Upload source workbook" onFilesSelected={handleSourceFileChange} maxFiles={1} />
+              {sourceStats && (
+                <Box sx={{ mt: 1, p: 1.5, bgcolor: 'primary.50', borderRadius: 1 }}>
+                  <Typography variant="caption" display="block" sx={{ fontWeight: 500 }}>
+                    ✓ {sourceStats.total_sheets} sheet(s), {sourceStats.total_rows.toLocaleString()} total rows
+                  </Typography>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    First column "{sourceKeyColumn}" will be used as key for matching
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+
+            <Box sx={{ mb: 3 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                <Typography variant="subtitle2" color="secondary" sx={{ fontWeight: 600 }}>
+                  📊 Target File (Power BI)
+                </Typography>
+                {targetKeyColumn && (
+                  <Chip label={`Key: ${targetKeyColumn}`} size="small" color="secondary" variant="outlined" />
+                )}
+              </Box>
+              <FileUploadZone label="Upload target workbook" onFilesSelected={handleTargetFileChange} maxFiles={1} />
+              {targetStats && (
+                <Box sx={{ mt: 1, p: 1.5, bgcolor: 'secondary.50', borderRadius: 1 }}>
+                  <Typography variant="caption" display="block" sx={{ fontWeight: 500 }}>
+                    ✓ {targetStats.total_sheets} sheet(s), {targetStats.total_rows.toLocaleString()} total rows
+                  </Typography>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    First column "{targetKeyColumn}" will be used as key for matching
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+
+            <Box sx={{ mb: 3 }}>
+              <TextField
+                fullWidth
+                label="Report Name"
+                value={reportName}
+                onChange={(e) => setReportName(e.target.value)}
+                size="small"
+              />
+            </Box>
+          </Paper>
+
+          <Paper elevation={0} sx={{ p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+              <CodeIcon color="primary" />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                🔧 Query Editor
+              </Typography>
+            </Box>
+
+            <Box sx={{ mb: 2, display: 'flex', gap: 1 }}>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<AutoFixHighIcon />}
+                onClick={() => sourceFile && generateQueryFromFile(sourceFile)}
+                disabled={!sourceFile}
+              >
+                Auto-Generate
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<PreviewIcon />}
+                onClick={handlePreviewSource}
+                disabled={!sourceFile || !customQuery || isPreviewLoading}
+              >
+                Preview Source
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<PreviewIcon />}
+                onClick={handlePreviewTarget}
+                disabled={!targetFile || !customQuery || isPreviewLoading}
+              >
+                Preview Target
+              </Button>
+            </Box>
+
+            {querySuggestions.length > 0 && (
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="caption" color="text.secondary" gutterBottom display="block">
+                  Templates:
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  {querySuggestions.map((sug: any, idx: number) => (
+                    <Chip
+                      key={idx}
+                      label={sug.name}
+                      size="small"
+                      onClick={() => setCustomQuery(sug.query)}
+                      clickable
+                      color={customQuery === sug.query ? 'primary' : 'default'}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            {numericColumns.length > 0 && (
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="caption" color="text.secondary" gutterBottom display="block">
+                  Numeric Columns: {numericColumns.slice(0, 5).join(', ')}
+                  {numericColumns.length > 5 && ` +${numericColumns.length - 5} more`}
+                </Typography>
+              </Box>
+            )}
+
+            <TextField
+              fullWidth
+              multiline
+              rows={10}
+              label="Query"
+              value={customQuery}
+              onChange={(e) => setCustomQuery(e.target.value)}
+              size="small"
+              sx={{ fontFamily: 'monospace', '& textarea': { fontFamily: 'monospace', fontSize: '0.85rem' } }}
+              placeholder="SELECT COUNT(*) as row_count FROM data"
+            />
+
+            {error && <Alert severity="warning" sx={{ mt: 2 }}>{error}</Alert>}
+
+            <Button
+              variant="contained"
+              fullWidth
+              size="large"
+              startIcon={<CompareArrowsIcon />}
+              onClick={handleValidate}
+              disabled={!sourceFile || !targetFile || !customQuery || isValidating}
+              sx={{ mt: 2 }}
+            >
+              {isValidating ? 'Validating...' : 'Compare & Validate'}
+            </Button>
+
+            <Button variant="outlined" fullWidth size="small" onClick={handleReset} sx={{ mt: 1 }}>
+              Reset
+            </Button>
+          </Paper>
+        </Grid>
+
+        {/* RIGHT PANEL - Stats & Results */}
+        <Grid item xs={12} md={7}>
+          {/* File Statistics */}
+          {(sourceStats || targetStats) && (
+            <Paper elevation={0} sx={{ p: 3, mb: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 600, mb: 2, fontSize: '1rem' }}>
+                📊 Workbook Analysis - Sheet by Sheet
+              </Typography>
+
+              {sourceStats && sourceSheets && sourceSheets.length > 0 && (
+                <Box sx={{ mb: 2 }}>
+                  <Alert severity="info" sx={{ mb: 2 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      📄 Source: {sourceStats.total_sheets} sheet(s), {sourceStats.total_rows.toLocaleString()} total rows
+                    </Typography>
+                  </Alert>
+                  {sourceSheets.map((sheet: any, idx: number) => sheet && sheet.sheet_name && (
+                    <Card key={idx} variant="outlined" sx={{ mb: 1, borderLeft: '4px solid', borderColor: 'primary.main' }}>
+                      <CardContent sx={{ py: 1.5 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Typography variant="subtitle2" color="primary" sx={{ fontWeight: 600 }}>
+                            {sheet.sheet_name}
+                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 1 }}>
+                            <Chip label={`${(sheet.row_count || 0).toLocaleString()} rows`} size="small" color="primary" variant="outlined" />
+                            <Chip label={`${sheet.column_count || 0} cols`} size="small" variant="outlined" />
+                            {sheet.columns && sheet.columns.length > 0 && (
+                              <Chip label={`Key: ${sheet.columns[0]}`} size="small" color="primary" />
+                            )}
+                          </Box>
+                        </Box>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
+              )}
+
+              {targetStats && targetSheets && targetSheets.length > 0 && (
+                <Box>
+                  <Alert severity="info" sx={{ mb: 2 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      📊 Target: {targetStats.total_sheets} sheet(s), {targetStats.total_rows.toLocaleString()} total rows
+                    </Typography>
+                  </Alert>
+                  {targetSheets.map((sheet: any, idx: number) => sheet && sheet.sheet_name && (
+                    <Card key={idx} variant="outlined" sx={{ mb: 1, borderLeft: '4px solid', borderColor: 'secondary.main' }}>
+                      <CardContent sx={{ py: 1.5 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Typography variant="subtitle2" color="secondary" sx={{ fontWeight: 600 }}>
+                            {sheet.sheet_name}
+                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 1 }}>
+                            <Chip label={`${(sheet.row_count || 0).toLocaleString()} rows`} size="small" color="secondary" variant="outlined" />
+                            <Chip label={`${sheet.column_count || 0} cols`} size="small" variant="outlined" />
+                            {sheet.columns && sheet.columns.length > 0 && (
+                              <Chip label={`Key: ${sheet.columns[0]}`} size="small" color="secondary" />
+                            )}
+                          </Box>
+                        </Box>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
+              )}
+
+              {sourceStats && targetStats && sourceSheets && sourceSheets.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                    Sheet & Column Comparison:
+                  </Typography>
+                  {sourceSheets.map((sourceSheet: any, idx: number) => {
+                    if (!sourceSheet || !sourceSheet.sheet_name) return null
+                    const targetSheet = targetSheets.find((t: any) => t?.sheet_name === sourceSheet.sheet_name)
+                    const rowMatch = targetSheet && sourceSheet.row_count === targetSheet.row_count
+                    const sourceColumns = sourceSheet.columns || []
+                    const targetColumns = targetSheet?.columns || []
+                    const sourceColSet = new Set(sourceColumns)
+                    const targetColSet = new Set(targetColumns)
+                    const matchingCols = targetSheet ? sourceColumns.filter((c: string) => targetColSet.has(c)).length : 0
+                    const missingCols = targetSheet ? sourceColumns.filter((c: string) => !targetColSet.has(c)) : []
+                    const extraCols = targetSheet ? targetColumns.filter((c: string) => !sourceColSet.has(c)) : []
+
+                    console.log(`[DEBUG] Sheet comparison - ${sourceSheet.sheet_name}:`, {
+                      sourceColumns,
+                      targetColumns,
+                      matchingCols,
+                      missingCols,
+                      extraCols
+                    })
+
+                    return (
+                      <Alert
+                        key={idx}
+                        severity={!targetSheet ? 'error' : rowMatch && missingCols.length === 0 && extraCols.length === 0 ? 'success' : 'warning'}
+                        sx={{ mb: 1 }}
+                      >
+                        <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                          Sheet: "{sourceSheet.sheet_name}"
+                        </Typography>
+                        {!targetSheet ? (
+                          <Typography variant="caption" color="error">❌ Sheet missing in target!</Typography>
+                        ) : (
+                          <>
+                            <Box sx={{ display: 'flex', gap: 2, mb: 0.5, flexWrap: 'wrap' }}>
+                              <Typography variant="caption" component="span">
+                                📊 <strong>Rows:</strong> Source: {sourceSheet.row_count || 0} | Target: {targetSheet.row_count || 0}
+                                {rowMatch ? ' ✅' : ' ⚠️ MISMATCH'}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', gap: 2, mb: 0.5, flexWrap: 'wrap' }}>
+                              <Typography variant="caption" component="span">
+                                📋 <strong>Columns:</strong> Source: {sourceSheet.column_count || 0} | Target: {targetSheet.column_count || 0}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', gap: 2, mb: 0.5, flexWrap: 'wrap' }}>
+                              <Typography variant="caption" component="span" color="success.main">
+                                ✅ Matching: {matchingCols}
+                              </Typography>
+                              <Typography variant="caption" component="span" color="error.main">
+                                ❌ Missing in Target: {missingCols.length}
+                              </Typography>
+                              <Typography variant="caption" component="span" color="warning.main">
+                                ➕ Extra in Target: {extraCols.length}
+                              </Typography>
+                            </Box>
+                            {missingCols.length > 0 && (
+                              <Typography variant="caption" display="block" sx={{ bgcolor: 'error.50', p: 1, borderRadius: 1, mb: 0.5, mt: 1 }}>
+                                <strong>Missing in Target ({missingCols.length}):</strong> {missingCols.join(', ')}
+                              </Typography>
+                            )}
+                            {extraCols.length > 0 && (
+                              <Typography variant="caption" display="block" sx={{ bgcolor: 'warning.50', p: 1, borderRadius: 1, mt: 0.5 }}>
+                                <strong>Extra in Target ({extraCols.length}):</strong> {extraCols.join(', ')}
+                              </Typography>
+                            )}
+                          </>
+                        )}
+                      </Alert>
+                    )
+                  })}
+                </Box>
+              )}
+            </Paper>
+          )}
+
+          {/* Preview Results */}
+          {(sourcePreview || targetPreview) && (
+            <Paper elevation={0} sx={{ p: 3, mb: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 600, mb: 2, fontSize: '1rem' }}>
+                👁️ Query Preview Results
+              </Typography>
+              <Grid container spacing={2}>
+                {sourcePreview && (
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ p: 2, bgcolor: 'primary.50', borderRadius: 1, border: '2px solid', borderColor: 'primary.main' }}>
+                      <Typography variant="subtitle2" color="primary" gutterBottom sx={{ fontWeight: 600 }}>
+                        📄 Source (BOBJ) Query Results
+                      </Typography>
+                      <Box sx={{ p: 2, bgcolor: 'white', borderRadius: 1, fontFamily: 'monospace', fontSize: '0.85rem', maxHeight: 200, overflow: 'auto' }}>
+                        <pre style={{ margin: 0 }}>{JSON.stringify(sourcePreview, null, 2)}</pre>
+                      </Box>
+                    </Box>
+                  </Grid>
+                )}
+                {targetPreview && (
+                  <Grid item xs={12} md={6}>
+                    <Box sx={{ p: 2, bgcolor: 'secondary.50', borderRadius: 1, border: '2px solid', borderColor: 'secondary.main' }}>
+                      <Typography variant="subtitle2" color="secondary" gutterBottom sx={{ fontWeight: 600 }}>
+                        📊 Target (Power BI) Query Results
+                      </Typography>
+                      <Box sx={{ p: 2, bgcolor: 'white', borderRadius: 1, fontFamily: 'monospace', fontSize: '0.85rem', maxHeight: 200, overflow: 'auto' }}>
+                        <pre style={{ margin: 0 }}>{JSON.stringify(targetPreview, null, 2)}</pre>
+                      </Box>
+                    </Box>
+                  </Grid>
+                )}
+              </Grid>
+            </Paper>
+          )}
+
+          {/* Validation Results */}
+          {comparisonResults && (
+            <Paper elevation={0} sx={{ p: 3, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 600, mb: 2, fontSize: '1rem' }}>
+                🔍 Validation Results
+              </Typography>
+
+              <Alert
+                severity={comparisonResults.comparison.match_percentage === 100 ? 'success' : comparisonResults.comparison.match_percentage >= 90 ? 'warning' : 'error'}
+                sx={{ mb: 2 }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  Match: {comparisonResults.comparison.match_percentage.toFixed(1)}%
+                  ({comparisonResults.comparison.passed}/{comparisonResults.comparison.total_checks} checks passed)
+                </Typography>
+                <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
+                  <Chip label={`Source Key: ${comparisonResults.sourceKeyColumn}`} size="small" color="primary" />
+                  <Chip label={`Target Key: ${comparisonResults.targetKeyColumn}`} size="small" color="secondary" />
+                </Box>
+              </Alert>
+
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 600 }}>Metric</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 600 }}>Source</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 600 }}>Target</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 600 }}>Variance</TableCell>
+                      <TableCell align="center" sx={{ fontWeight: 600 }}>Status</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {comparisonResults.comparison.details.map((detail: any, idx: number) => (
+                      <TableRow key={idx} sx={{ bgcolor: detail.status === 'PASS' ? 'success.50' : 'error.50' }}>
+                        <TableCell sx={{ fontWeight: 500 }}>{detail.metric}</TableCell>
+                        <TableCell align="right">{detail.source_value != null ? detail.source_value.toLocaleString() : 'null'}</TableCell>
+                        <TableCell align="right">{detail.target_value != null ? detail.target_value.toLocaleString() : 'null'}</TableCell>
+                        <TableCell align="right">{detail.variance !== null ? `${detail.variance.toFixed(2)}%` : '-'}</TableCell>
+                        <TableCell align="center">
+                          {detail.status === 'PASS' ? <CheckCircleIcon color="success" fontSize="small" /> : <ErrorIcon color="error" fontSize="small" />}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="caption" color="text.secondary" gutterBottom display="block">Query Used:</Typography>
+                <Box sx={{ p: 1, bgcolor: 'grey.100', borderRadius: 1, fontFamily: 'monospace', fontSize: '0.75rem', maxHeight: 150, overflow: 'auto' }}>
+                  <pre style={{ margin: 0 }}>{customQuery}</pre>
+                </Box>
+              </Box>
+            </Paper>
+          )}
+
+        </Grid>
+      </Grid>
+    </Container>
+  )
+}
+
+export default PowerBIValidation

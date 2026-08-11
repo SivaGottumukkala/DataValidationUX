@@ -13,6 +13,7 @@ import CsvBatchValidation from './pages/CsvBatchValidation'
 import PdfValidation from './pages/PdfValidation'
 import DatabaseValidation from './pages/DatabaseValidation'
 import ValidationHistory from './pages/ValidationHistory'
+import TestV2 from './pages/TestV2'
 
 function App() {
   return (
@@ -31,6 +32,7 @@ function App() {
             <Route path="pdf-single" element={<PdfValidation />} />
             <Route path="database-validation" element={<DatabaseValidation />} />
             <Route path="history" element={<ValidationHistory />} />
+            <Route path="test-v2" element={<TestV2 />} />
           </Route>
         </Routes>
       </BrowserRouter>

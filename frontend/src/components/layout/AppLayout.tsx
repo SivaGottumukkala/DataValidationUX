@@ -26,11 +26,9 @@ import {
 import MenuIcon from '@mui/icons-material/Menu'
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import DescriptionIcon from '@mui/icons-material/Description'
-import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf'
 import FolderIcon from '@mui/icons-material/Folder'
 import HistoryIcon from '@mui/icons-material/History'
 import AssessmentIcon from '@mui/icons-material/Assessment'
-import StorageIcon from '@mui/icons-material/Storage'
 import ExpandLess from '@mui/icons-material/ExpandLess'
 import ExpandMore from '@mui/icons-material/ExpandMore'
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile'
@@ -307,7 +305,7 @@ const AppLayout: React.FC = () => {
             </IconButton>
           )}
           <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1, fontWeight: 700 }}>
-            BOBJ-PBI Reports Validation
+            Report Migration Validation Accelerator
           </Typography>
           <Chip label="v1.0.0" size="small" variant="outlined" />
         </Toolbar>

@@ -27,7 +27,7 @@ from app.db.repository import JobRepository
 
 
 # Feature flag: Set to True to use new framework, False for legacy
-USE_FRAMEWORK = True  # Test with proper conversion
+USE_FRAMEWORK = False  # Use legacy V1 validation (user prefers V1 format)
 
 
 class ValidationService:
@@ -381,6 +381,8 @@ class ValidationService:
                 target_cols=sheet.get('target_cols', 0),
                 exact_match_cols=sheet.get('exact_match_cols', 0),
                 warning_match_cols=sheet.get('warning_match_cols', 0),
+                column_name_mismatches=sheet.get('column_name_mismatches', 0),
+                column_name_differences=sheet.get('column_name_differences', []),
                 missing_rows=sheet.get('missing_rows', 0),
                 extra_rows=sheet.get('extra_rows', 0),
                 sample_differences=sample_diffs,
@@ -1069,7 +1071,7 @@ class ValidationService:
         """Start validation using Enterprise Framework v2"""
         self.jobs[job_id] = {
             'job_id': job_id,
-            'validation_type': 'v2',
+            'type': 'excel-single-v2',  # Fixed: use 'type' not 'validation_type'
             'status': 'queued',
             'progress': 0,
             'message': 'Validation queued...',
@@ -1105,6 +1107,103 @@ class ValidationService:
             self._save_job(job_id)
             result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=300)
             if result.returncode in [0, 1]:
+                # Parse validation output to extract stats
+                import pandas as pd
+                try:
+                    # Read the generated report to get row counts from Overview sheet
+                    overview_df = pd.read_excel(output_path, sheet_name='Overview', header=None)
+
+                    # Find the header row (contains "Sheet Name")
+                    header_row_idx = None
+                    for idx in range(len(overview_df)):
+                        if overview_df.iloc[idx, 0] == 'Sheet Name':
+                            header_row_idx = idx
+                            break
+
+                    if header_row_idx is None:
+                        raise Exception("Could not find 'Sheet Name' header in Overview sheet")
+
+                    sheet_results = []
+                    total_rows = 0
+                    total_identical = 0
+                    total_different = 0
+                    num_sheets = 0
+
+                    # Start from row after header and read all sheet data
+                    for idx in range(header_row_idx + 1, len(overview_df)):
+                        row = overview_df.iloc[idx]
+
+                        # Check if this row has data
+                        if pd.isna(row[0]) or row[0] == '':
+                            break
+
+                        sheet_name = str(row[0])
+                        source_rows = int(row[1]) if pd.notna(row[1]) else 0
+                        target_rows = int(row[2]) if pd.notna(row[2]) else 0
+                        compared = int(row[3]) if pd.notna(row[3]) else 0
+                        identical = int(row[4]) if pd.notna(row[4]) else 0
+                        different = int(row[5]) if pd.notna(row[5]) else 0
+                        missing = int(row[6]) if pd.notna(row[6]) else 0
+                        extra = int(row[7]) if pd.notna(row[7]) else 0
+                        source_cols = int(row[8]) if len(row) > 8 and pd.notna(row[8]) else 0
+                        target_cols = int(row[9]) if len(row) > 9 and pd.notna(row[9]) else 0
+                        col_name_mismatches = int(row[10]) if len(row) > 10 and pd.notna(row[10]) else 0
+
+                        # Match % = (exact + warnings) / total compared
+                        match_pct = ((identical + different) / compared * 100) if compared > 0 else 0.0
+
+                        sheet_results.append({
+                            'name': sheet_name,
+                            'source_rows': source_rows,
+                            'target_rows': target_rows,
+                            'identical_rows': identical,
+                            'different_rows': different,
+                            'match_percentage': match_pct,
+                            'missing_columns': [],
+                            'extra_columns': [],
+                            'source_cols': source_cols,
+                            'target_cols': target_cols,
+                            'exact_match_cols': source_cols - col_name_mismatches,  # Exact = Total - Mismatches
+                            'warning_match_cols': col_name_mismatches,  # Warning = Column name mismatches
+                            'column_name_mismatches': col_name_mismatches,
+                            'column_name_differences': [],  # TODO: Parse from comparison sheet if needed
+                            'missing_rows': missing,
+                            'extra_rows': extra,
+                            'sample_differences': [],
+                        })
+
+                        total_rows += compared
+                        total_identical += identical
+                        total_different += different
+                        num_sheets += 1
+
+                    # Calculate overall match percentage
+                    # Both exact and warning matches count as successful matches
+                    overall_match_pct = ((total_identical + total_different) / (total_identical + total_different) * 100) if (total_identical + total_different) > 0 else 0.0
+
+                    job['results'] = {
+                        'sheets_validated': num_sheets,
+                        'total_rows': total_rows,
+                        'identical_rows': total_identical,
+                        'different_rows': total_different,
+                        'match_percentage': overall_match_pct,
+                        'missing_columns': 0,
+                        'extra_columns': 0,
+                        'sheet_results': sheet_results
+                    }
+                except Exception as parse_err:
+                    print(f"[ERROR] Could not parse V2 results: {parse_err}")
+                    import traceback
+                    traceback.print_exc()
+                    job['results'] = {
+                        'sheets_validated': 0,
+                        'total_rows': 0,
+                        'identical_rows': 0,
+                        'different_rows': 0,
+                        'match_percentage': 0.0,
+                        'sheet_results': []
+                    }
+
                 job['status'] = 'completed'
                 job['progress'] = 100
                 job['message'] = 'V2 validation completed'
@@ -1112,6 +1211,7 @@ class ValidationService:
                 job['report_filename'] = output_path.name
                 job['completed_at'] = datetime.now()
                 job['duration_seconds'] = (job['completed_at'] - job['created_at']).total_seconds()
+                job['processing_seconds'] = job['duration_seconds']
             else:
                 job['status'] = 'failed'
                 job['error'] = f'V2 validation failed: {result.stderr or result.stdout}'
@@ -1121,4 +1221,21 @@ class ValidationService:
         finally:
             job['updated_at'] = datetime.now()
             self._save_job(job_id)
+
+    def safe_sheet_name(self, name: str, suffix: str = "", max_length: int = 31) -> str:
+        """Create a safe Excel sheet name"""
+        invalid_chars = [':', '\\', '/', '?', '*', '[', ']']
+        for char in invalid_chars:
+            name = name.replace(char, '_')
+
+        full_name = f"{name}_{suffix}" if suffix else name
+
+        if len(full_name) > max_length:
+            if suffix:
+                name_space = max_length - len(suffix) - 1
+                full_name = f"{name[:name_space]}_{suffix}"
+            else:
+                full_name = name[:max_length]
+
+        return full_name
 

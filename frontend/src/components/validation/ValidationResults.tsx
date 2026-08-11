@@ -44,6 +44,10 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
   const { metrics, sheet_results, defect_summary } = result
   const [expanded, setExpanded] = useState<string | false>(false)
 
+  // Check if this is V2 result (has v2_stats)
+  const v2Stats = (result as any).results?.v2_stats
+  const isV2 = !!v2Stats
+
   const handleAccordionChange = (panel: string) => (event: React.SyntheticEvent, isExpanded: boolean) => {
     setExpanded(isExpanded ? panel : false)
   }
@@ -52,7 +56,7 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
     <Box sx={{ my: 2 }}>
       {/* Summary Metrics */}
       <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, mb: 2 }}>
-        Validation Results
+        Validation Results {isV2 && <Chip label="V2" size="small" color="primary" sx={{ ml: 1 }} />}
       </Typography>
 
       <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -129,6 +133,126 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
           </Card>
         </Grid>
       </Grid>
+
+      {/* V2 Detailed Metrics */}
+      {isV2 && v2Stats && (
+        <Grid container spacing={2} sx={{ mb: 2 }}>
+          <Grid item xs={12}>
+            <Alert severity="success" sx={{ mb: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                Enterprise V2 Validation Results
+              </Typography>
+            </Alert>
+          </Grid>
+
+          <Grid item xs={6} md={3}>
+            <Card elevation={0} sx={{ bgcolor: 'success.lighter', border: '1px solid', borderColor: 'success.light' }}>
+              <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                  Exact Matches
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                  {v2Stats.exact_matches?.toLocaleString() || 0}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={6} md={3}>
+            <Card elevation={0} sx={{ bgcolor: 'warning.lighter', border: '1px solid', borderColor: 'warning.light' }}>
+              <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                  Warning Matches
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600, color: 'warning.main' }}>
+                  {v2Stats.warning_matches?.toLocaleString() || 0}
+                </Typography>
+                <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary' }}>
+                  Format differences
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={6} md={3}>
+            <Card elevation={0} sx={{ bgcolor: 'error.lighter', border: '1px solid', borderColor: 'error.light' }}>
+              <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                  Missing Rows
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600, color: 'error.main' }}>
+                  {v2Stats.missing_rows?.toLocaleString() || 0}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={6} md={3}>
+            <Card elevation={0} sx={{ bgcolor: 'info.lighter', border: '1px solid', borderColor: 'info.light' }}>
+              <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                  Extra Rows
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600, color: 'info.main' }}>
+                  {v2Stats.extra_rows?.toLocaleString() || 0}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {v2Stats.duplicates !== undefined && (
+            <Grid item xs={12} md={4}>
+              <Card elevation={0} sx={{ bgcolor: 'grey.100', border: '1px solid', borderColor: 'grey.300' }}>
+                <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                  <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                    Duplicate Signatures
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                    {v2Stats.duplicates?.toLocaleString() || 0}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Grid>
+          )}
+
+          {v2Stats.throughput && (
+            <Grid item xs={12} md={4}>
+              <Card elevation={0} sx={{ bgcolor: 'primary.lighter', border: '1px solid', borderColor: 'primary.light' }}>
+                <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                  <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                    Throughput
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 600, color: 'primary.main' }}>
+                    {v2Stats.throughput}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Grid>
+          )}
+
+          {v2Stats.validation_percentage && (
+            <Grid item xs={12} md={4}>
+              <Card elevation={0} sx={{
+                bgcolor: parseFloat(v2Stats.validation_percentage) >= 95 ? 'success.lighter' : 'warning.lighter',
+                border: '1px solid',
+                borderColor: parseFloat(v2Stats.validation_percentage) >= 95 ? 'success.light' : 'warning.light'
+              }}>
+                <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                  <Typography color="text.secondary" gutterBottom variant="caption" sx={{ fontSize: '0.7rem' }}>
+                    Overall Validation
+                  </Typography>
+                  <Typography variant="h6" sx={{
+                    fontWeight: 600,
+                    color: parseFloat(v2Stats.validation_percentage) >= 95 ? 'success.main' : 'warning.main'
+                  }}>
+                    {v2Stats.validation_percentage}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Grid>
+          )}
+        </Grid>
+      )}
 
       {/* Performance Info */}
       {result.processing_seconds !== undefined && result.processing_seconds !== null && metrics.total_rows > 0 && (
@@ -233,6 +357,22 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
                       <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem', color: 'error.main' }}>{sheet.different_rows}</Typography>
                     </Paper>
                   </Grid>
+                  {(sheet.missing_rows > 0 || sheet.extra_rows > 0) && (
+                    <>
+                      <Grid item xs={6} sm={3}>
+                        <Paper elevation={0} sx={{ p: 1.5, bgcolor: 'warning.lighter', border: '1px solid', borderColor: 'warning.light' }}>
+                          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>Missing</Typography>
+                          <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem', color: 'warning.main' }}>{sheet.missing_rows || 0}</Typography>
+                        </Paper>
+                      </Grid>
+                      <Grid item xs={6} sm={3}>
+                        <Paper elevation={0} sx={{ p: 1.5, bgcolor: 'warning.lighter', border: '1px solid', borderColor: 'warning.light' }}>
+                          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>Extra</Typography>
+                          <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem', color: 'warning.main' }}>{sheet.extra_rows || 0}</Typography>
+                        </Paper>
+                      </Grid>
+                    </>
+                  )}
                 </Grid>
 
                 {/* Column Analysis */}
@@ -262,9 +402,11 @@ const ValidationResults: React.FC<ValidationResultsProps> = ({
                       </Paper>
                     </Grid>
                     <Grid item xs={6} sm={2}>
-                      <Paper elevation={0} sx={{ p: 1, bgcolor: 'warning.lighter', border: '1px solid', borderColor: 'warning.light' }}>
-                        <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>Warning</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.85rem', color: 'warning.main' }}>{sheet.warning_match_cols}</Typography>
+                      <Paper elevation={0} sx={{ p: 1, bgcolor: (sheet.column_name_mismatches || sheet.warning_match_cols) > 0 ? 'warning.lighter' : 'background.default', border: '1px solid', borderColor: (sheet.column_name_mismatches || sheet.warning_match_cols) > 0 ? 'warning.light' : 'divider' }}>
+                        <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>Name Mismatch</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.85rem', color: (sheet.column_name_mismatches || sheet.warning_match_cols) > 0 ? 'warning.main' : 'text.primary' }}>
+                          {sheet.column_name_mismatches || sheet.warning_match_cols || 0}
+                        </Typography>
                       </Paper>
                     </Grid>
                     <Grid item xs={6} sm={2}>

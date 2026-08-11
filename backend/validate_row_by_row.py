@@ -48,7 +48,7 @@ def safe_sheet_name(name: str, suffix: str = "", max_length: int = 31) -> str:
 
 
 def safe_value(val):
-    """Convert value to Excel-safe format"""
+    """Convert value to Excel-safe format, escaping formula characters"""
     if pd.isna(val):
         return ""
     elif isinstance(val, (int, float)):
@@ -58,7 +58,11 @@ def safe_value(val):
     elif isinstance(val, (pd.Timestamp, datetime)):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     else:
-        return str(val)
+        str_val = str(val)
+        # Escape formula characters to prevent Excel formula injection
+        if str_val and str_val[0] in ('=', '+', '-', '@'):
+            return "'" + str_val
+        return str_val
 
 
 def compare_row_by_row(source_df, target_df):
@@ -69,7 +73,9 @@ def compare_row_by_row(source_df, target_df):
         dict with comparison results
     """
     # Get common columns (only compare columns that exist in both)
-    common_cols = list(set(source_df.columns) & set(target_df.columns))
+    # Exclude internal tracking columns
+    internal_cols = {'_original_row_number'}
+    common_cols = list((set(source_df.columns) & set(target_df.columns)) - internal_cols)
     common_cols.sort()  # Keep consistent order
 
     # Get row counts
@@ -105,17 +111,46 @@ def compare_row_by_row(source_df, target_df):
                 }
                 continue
 
-            # Compare values
-            if isinstance(src_val, (int, float)) and isinstance(tgt_val, (int, float)):
-                if not np.isclose(src_val, tgt_val, rtol=1e-9, atol=1e-9, equal_nan=True):
+            # Compare values with robust type handling
+            # Normalize both values for comparison
+            def normalize_value(val):
+                """Normalize value for comparison"""
+                if pd.isna(val):
+                    return None
+                # Try as number first
+                if isinstance(val, (int, float)):
+                    return val
+                # Try converting string to number
+                val_str = str(val).strip()
+                try:
+                    # Try int first
+                    if '.' not in val_str:
+                        return int(val_str)
+                    # Then float
+                    return float(val_str)
+                except (ValueError, TypeError):
+                    # Return normalized string (lowercase, stripped)
+                    return val_str.lower()
+
+            src_normalized = normalize_value(src_val)
+            tgt_normalized = normalize_value(tgt_val)
+
+            # Compare normalized values
+            if isinstance(src_normalized, (int, float)) and isinstance(tgt_normalized, (int, float)):
+                # Numeric comparison
+                if not np.isclose(src_normalized, tgt_normalized, rtol=1e-9, atol=1e-9, equal_nan=True):
                     differences[col] = {"source": src_val, "target": tgt_val}
-            elif str(src_val).strip() != str(tgt_val).strip():
+            elif src_normalized != tgt_normalized:
+                # String comparison (already normalized)
                 differences[col] = {"source": src_val, "target": tgt_val}
 
         if differences:
             different_rows += 1
+            # Use original Excel row number if available, otherwise use index
+            original_row = src_row.get('_original_row_number', i + 2)
             difference_details.append({
                 "row_index": i,
+                "original_excel_row": int(original_row) if pd.notna(original_row) else i + 2,
                 "differences": differences
             })
         else:
@@ -150,7 +185,8 @@ def add_dataframe_to_sheet(ws, df, title, header_fill):
     ws.append([])
 
     headers = list(df.columns)
-    ws.append(headers)
+    safe_headers = [safe_value(h) for h in headers]
+    ws.append(safe_headers)
     header_row = ws.max_row
 
     for col_idx, cell in enumerate(ws[header_row], 1):
@@ -240,14 +276,36 @@ def validate_row_by_row(source_file: str, target_file: str, output_name: str):
             source_df = pd.read_excel(source_file, sheet_name=sheet_name)
             target_df = pd.read_excel(target_file, sheet_name=sheet_name)
 
-            # Handle header issues
-            if 'Unnamed' in str(target_df.columns[0]):
+            # Handle header issues - check BOTH source and target
+            source_has_unnamed = 'Unnamed' in str(source_df.columns[0])
+            target_has_unnamed = 'Unnamed' in str(target_df.columns[0])
+
+            # If either has unnamed headers, re-read with header=1
+            if source_has_unnamed or target_has_unnamed:
+                source_df = pd.read_excel(source_file, sheet_name=sheet_name, header=1)
                 target_df = pd.read_excel(target_file, sheet_name=sheet_name, header=1)
+
+                # Drop Unnamed: 0 column if present in either
+                if 'Unnamed: 0' in source_df.columns:
+                    source_df = source_df.drop(columns=['Unnamed: 0'])
                 if 'Unnamed: 0' in target_df.columns:
                     target_df = target_df.drop(columns=['Unnamed: 0'])
 
-            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns")
-            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns")
+            # Preserve original Excel row numbers BEFORE dropping blank rows
+            # Excel rows are 1-indexed, and we have header row, so original row = index + 2
+            source_df['_original_row_number'] = source_df.index + 2
+            target_df['_original_row_number'] = target_df.index + 2
+
+            # Remove completely blank rows from both dataframes
+            source_df = source_df.dropna(how='all')
+            target_df = target_df.dropna(how='all')
+
+            # Reset index after dropping rows (but keep original row numbers in column)
+            source_df = source_df.reset_index(drop=True)
+            target_df = target_df.reset_index(drop=True)
+
+            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns (after removing blank rows)")
+            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns (after removing blank rows)")
 
             # Compare row-by-row
             result = compare_row_by_row(source_df, target_df)
@@ -332,7 +390,8 @@ def validate_row_by_row(source_file: str, target_file: str, output_name: str):
 
                 # Headers - use common columns only
                 headers = ["Row #", "Type"] + result['common_columns']
-                ws_comp.append(headers)
+                safe_headers = [safe_value(h) for h in headers]
+                ws_comp.append(safe_headers)
                 header_row = ws_comp.max_row
                 for cell in ws_comp[header_row]:
                     cell.fill = HEADER_FILL

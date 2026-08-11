@@ -51,9 +51,14 @@ const ExcelSingleValidation: React.FC = () => {
   const [progress, setProgress] = useState<number>(0)
   const [message, setMessage] = useState<string>('')
   const [error, setError] = useState<string>('')
+  const [warning, setWarning] = useState<string>('')
   const [result, setResult] = useState<JobResultResponse | null>(null)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [usersConfig, setUsersConfig] = useState<any>(null)
+
+  // V2 Engine Options (NEW)
+  const [useV2Engine, setUseV2Engine] = useState<boolean>(false)
+  const [configMode, setConfigMode] = useState<string>('default')
 
   // Query validation state (NEW FEATURE)
   const [showQueryEditor, setShowQueryEditor] = useState<boolean>(false)
@@ -82,7 +87,10 @@ const ExcelSingleValidation: React.FC = () => {
       // Immediately fetch current status
       const fetchCurrentStatus = async () => {
         try {
+          console.log('[ExcelValidation] Restoring job from localStorage:', savedJobId)
           const statusResponse = await validationApi.getJobStatus(savedJobId)
+          console.log('[ExcelValidation] Restored job status:', statusResponse)
+
           setStatus(statusResponse.status)
           setProgress(statusResponse.progress)
           setMessage(statusResponse.message)
@@ -100,7 +108,18 @@ const ExcelSingleValidation: React.FC = () => {
             setIsSubmitting(false)
           }
         } catch (err: any) {
-          console.error('Error fetching restored job status:', err)
+          console.error('[ExcelValidation] ERROR fetching restored job:', {
+            jobId: savedJobId,
+            message: err.message,
+            status: err.response?.status,
+            data: err.response?.data,
+            stack: err.stack
+          })
+
+          // Show error to user if job restoration fails
+          const errorMsg = err.response?.data?.detail || err.message || 'Previous job not found'
+          setError(`Could not restore previous validation job: ${errorMsg}`)
+
           // Clear invalid job from storage
           localStorage.removeItem('excel-single-job-id')
           localStorage.removeItem('excel-single-job-status')
@@ -135,10 +154,20 @@ const ExcelSingleValidation: React.FC = () => {
   useEffect(() => {
     const loadConfig = async () => {
       try {
+        console.log('[ExcelValidation] Loading users config...')
         const config = await validationApi.getUsersConfig()
+        console.log('[ExcelValidation] Users config loaded successfully:', config)
         setUsersConfig(config)
-      } catch (err) {
-        console.error('Error loading users config:', err)
+      } catch (err: any) {
+        console.error('[ExcelValidation] ERROR loading users config:', {
+          message: err.message,
+          response: err.response,
+          status: err.response?.status,
+          data: err.response?.data,
+          stack: err.stack
+        })
+        // Don't show error to user for optional config loading
+        // setError(`Failed to load configuration: ${err.message}`)
       }
     }
     loadConfig()
@@ -165,6 +194,9 @@ const ExcelSingleValidation: React.FC = () => {
         if (statusResponse.status === JobStatus.COMPLETED) {
           const resultResponse = await validationApi.getJobResult(jobId)
           setResult(resultResponse)
+          setIsSubmitting(false) // Stop showing loading spinner
+        } else if (statusResponse.status === JobStatus.FAILED) {
+          setIsSubmitting(false) // Stop showing loading spinner
         }
       } catch (err: any) {
         console.error('Error polling status:', err)
@@ -236,18 +268,37 @@ const ExcelSingleValidation: React.FC = () => {
       setNumericColumns(data.numeric_column_names || [])
       setShowQueryEditor(true)
 
+      // Show warning if no numeric columns (use warning state, not error)
+      if (data.warning) {
+        setWarning(data.warning)
+        setError('')  // Clear any previous errors
+      }
+
       console.log('Query generated successfully:', data)
     } catch (err: any) {
       console.error('Query generation error:', err)
-      setError(err.message || 'Failed to generate query')
+      const errorMsg = err.response?.data?.detail || err.message || 'Failed to generate query'
+      setError(errorMsg)
     } finally {
       setIsGeneratingQuery(false)
     }
   }
 
   const handlePreviewQuery = async () => {
-    if (!sourceFile || !customQuery) {
-      setError('Please upload source file and enter query to preview')
+    if (!sourceFile) {
+      setError('Please upload source file first')
+      return
+    }
+
+    if (!customQuery || customQuery.trim() === '') {
+      setError('Please enter a query to preview')
+      return
+    }
+
+    // Basic query validation
+    const queryUpper = customQuery.toUpperCase()
+    if (!queryUpper.includes('SELECT') || !queryUpper.includes('FROM')) {
+      setError('Invalid query: Must contain SELECT and FROM keywords')
       return
     }
 
@@ -278,7 +329,8 @@ const ExcelSingleValidation: React.FC = () => {
       console.log('Query preview successful:', data)
     } catch (err: any) {
       console.error('Query preview error:', err)
-      setError(err.message || 'Failed to preview query')
+      const errorMsg = err.response?.data?.detail || err.message || 'Failed to preview query'
+      setError(errorMsg)
       setPreviewResults(null)
     } finally {
       setIsPreviewLoading(false)
@@ -286,38 +338,94 @@ const ExcelSingleValidation: React.FC = () => {
   }
 
   const handleSubmit = async () => {
+    console.log('[ExcelValidation] Submit clicked')
+
     if (!sourceFile || !targetFile || !outputName) {
-      setError('Please select both files and provide an output name')
+      const errorMsg = 'Please select both files and provide an output name'
+      console.error('[ExcelValidation] Validation failed:', errorMsg)
+      setError(errorMsg)
       return
     }
+
+    console.log('[ExcelValidation] Starting validation:', {
+      sourceFile: sourceFile.name,
+      targetFile: targetFile.name,
+      outputName,
+      useV2Engine,
+      configMode: useV2Engine ? configMode : 'N/A (V1)'
+    })
 
     setIsSubmitting(true)
     setError('')
     setResult(null)
 
     try {
-      const response = await validationApi.validateExcelSingle(
-        sourceFile,
-        targetFile,
-        outputName,
-        keyColumn || undefined,
-        {
-          category,
-          devCycle,
-          developer,
-          qa,
-          businessUser,
-        },
-        customQuery || undefined  // NEW - pass custom query if provided
-      )
+      let response
+
+      if (useV2Engine) {
+        console.log('[ExcelValidation] Using V2 endpoint...')
+        // Use V2 endpoint
+        const formData = new FormData()
+        formData.append('source_file', sourceFile)
+        formData.append('target_file', targetFile)
+        formData.append('output_name', outputName)
+        formData.append('config_mode', configMode)
+        formData.append('category', category || '')
+        formData.append('dev_cycle', devCycle || '')
+        formData.append('developer', developer || '')
+        formData.append('qa', qa || '')
+        formData.append('business_user', businessUser || '')
+
+        const res = await fetch('http://localhost:8000/api/validate/v2', {
+          method: 'POST',
+          body: formData,
+        })
+
+        console.log('[ExcelValidation] V2 response status:', res.status)
+
+        if (!res.ok) {
+          const errorData = await res.json()
+          console.error('[ExcelValidation] V2 validation failed:', errorData)
+          throw new Error(errorData.detail || 'V2 validation failed')
+        }
+
+        response = await res.json()
+        console.log('[ExcelValidation] V2 validation started:', response)
+      } else {
+        console.log('[ExcelValidation] Using V1 endpoint...')
+        // Use V1 endpoint
+        response = await validationApi.validateExcelSingle(
+          sourceFile,
+          targetFile,
+          outputName,
+          keyColumn || undefined,
+          {
+            category,
+            devCycle,
+            developer,
+            qa,
+            businessUser,
+          },
+          customQuery || undefined
+        )
+        console.log('[ExcelValidation] V1 validation started:', response)
+      }
 
       setJobId(response.job_id)
       setStatus(JobStatus.QUEUED)
       setProgress(0)
       setMessage(response.message)
+
+      console.log('[ExcelValidation] Job queued successfully:', response.job_id)
     } catch (err: any) {
-      console.error('Validation error:', err)
-      setError(err.response?.data?.detail || err.message || 'Failed to start validation')
+      console.error('[ExcelValidation] ERROR starting validation:', {
+        message: err.message,
+        status: err.response?.status,
+        data: err.response?.data,
+        stack: err.stack
+      })
+      const errorMsg = err.response?.data?.detail || err.message || 'Failed to start validation'
+      setError(errorMsg)
     } finally {
       setIsSubmitting(false)
     }
@@ -407,8 +515,12 @@ const ExcelSingleValidation: React.FC = () => {
         <Typography variant="h5" gutterBottom sx={{ fontWeight: 600, mb: 1 }}>
           Excel File Validation
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Compare two Excel files row-by-row with intelligent matching
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+          Compare two Excel files with smart row matching and detailed analysis
+        </Typography>
+        <Typography variant="caption" color="primary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Box component="span" sx={{ fontWeight: 600 }}>✓</Box>
+          Includes: Cell-by-cell comparison, RCA, Defect Analysis, and highlighting
         </Typography>
       </Box>
 
@@ -486,7 +598,79 @@ const ExcelSingleValidation: React.FC = () => {
                   variant="outlined"
                 />
               </Grid>
+
+              {/* V2 Engine Selection */}
+              <Grid item xs={12} md={6}>
+                <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                  <InputLabel id="engine-label">Validation Engine</InputLabel>
+                  <Select
+                    labelId="engine-label"
+                    value={useV2Engine ? 'v2' : 'v1'}
+                    label="Validation Engine"
+                    onChange={(e) => setUseV2Engine(e.target.value === 'v2')}
+                  >
+                    <MenuItem value="v1">
+                      V1 - Standard (Legacy)
+                    </MenuItem>
+                    <MenuItem value="v2">
+                      V2 - Enterprise (High Performance) 🚀
+                    </MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+
+              {/* V2 Config Mode (only shown when V2 selected) */}
+              {useV2Engine && (
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth size="small" disabled={isSubmitting} variant="outlined">
+                    <InputLabel id="config-mode-label">Performance Mode</InputLabel>
+                    <Select
+                      labelId="config-mode-label"
+                      value={configMode}
+                      label="Performance Mode"
+                      onChange={(e) => setConfigMode(e.target.value)}
+                    >
+                      <MenuItem value="default">
+                        Default - Balanced (Recommended)
+                      </MenuItem>
+                      <MenuItem value="fast">
+                        Fast - High Performance
+                      </MenuItem>
+                      <MenuItem value="strict">
+                        Strict - Audit Grade
+                      </MenuItem>
+                      <MenuItem value="memory">
+                        Memory - Low RAM Mode
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+              )}
             </Grid>
+
+            {/* V2 Features Info */}
+            {useV2Engine && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                  Enterprise V2 Features:
+                </Typography>
+                <Typography variant="caption" component="div">
+                  • Position-independent matching (O(n) complexity)
+                </Typography>
+                <Typography variant="caption" component="div">
+                  • Warning classification (case, space, numeric format)
+                </Typography>
+                <Typography variant="caption" component="div">
+                  • Comprehensive duplicate detection
+                </Typography>
+                <Typography variant="caption" component="div">
+                  • 8-sheet detailed report with color coding
+                </Typography>
+                <Typography variant="caption" component="div">
+                  • 50K rows in ~8 seconds (6,000+ rows/sec)
+                </Typography>
+              </Alert>
+            )}
           </Box>
 
           {/* Metadata Section */}
@@ -757,6 +941,14 @@ const ExcelSingleValidation: React.FC = () => {
           {error && (
             <Box sx={{ mb: 2 }}>
               <ErrorDisplay error={error} />
+            </Box>
+          )}
+
+          {warning && (
+            <Box sx={{ mb: 2 }}>
+              <Alert severity="warning" onClose={() => setWarning('')}>
+                {warning}
+              </Alert>
             </Box>
           )}
 

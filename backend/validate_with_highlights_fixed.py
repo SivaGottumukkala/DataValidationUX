@@ -56,7 +56,7 @@ def safe_sheet_name(name: str, suffix: str = "", max_length: int = 31) -> str:
 
 def safe_value(val):
     """
-    Convert value to Excel-safe format
+    Convert value to Excel-safe format, escaping formula characters
     """
     if pd.isna(val):
         return ""
@@ -67,7 +67,11 @@ def safe_value(val):
     elif isinstance(val, (pd.Timestamp, datetime)):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     else:
-        return str(val)
+        str_val = str(val)
+        # Escape formula characters to prevent Excel formula injection
+        if str_val and str_val[0] in ('=', '+', '-', '@'):
+            return "'" + str_val
+        return str_val
 
 
 def validate_with_highlights(source_file: str, target_file: str, output_name: str, key_columns: list = None):
@@ -176,7 +180,8 @@ def validate_with_highlights(source_file: str, target_file: str, output_name: st
 
                     # Headers
                     headers = ["SrcRow", "TgtRow", "Type"] + [str(col) for col in source_df.columns]
-                    ws_diff.append(headers)
+                    safe_headers = [safe_value(h) for h in headers]
+                    ws_diff.append(safe_headers)
 
                     # Style header row
                     for col_idx, cell in enumerate(ws_diff[1], 1):

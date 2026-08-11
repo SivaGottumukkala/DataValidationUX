@@ -236,8 +236,6 @@ const ValidationHistory: React.FC = () => {
       const type = job.validation_type?.toLowerCase() || ''
       if (filterType === 'excel') return type.includes('excel')
       if (filterType === 'csv') return type.includes('csv')
-      if (filterType === 'pdf') return type.includes('pdf')
-      if (filterType === 'database') return type.includes('database')
       return true
     })
   }
@@ -332,18 +330,6 @@ const ValidationHistory: React.FC = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <DatasetIcon sx={{ fontSize: 20, color: '#14b8a6' }} />
                   <span>CSV</span>
-                </Box>
-              </MenuItem>
-              <MenuItem value="pdf">
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <PictureAsPdfIcon sx={{ fontSize: 20, color: '#f59e0b' }} />
-                  <span>PDF</span>
-                </Box>
-              </MenuItem>
-              <MenuItem value="database">
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <StorageIcon sx={{ fontSize: 20, color: '#8b5cf6' }} />
-                  <span>Database</span>
                 </Box>
               </MenuItem>
             </Select>

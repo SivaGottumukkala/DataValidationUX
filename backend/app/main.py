@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from app.core.config import settings
 from app.api.validation_routes import router as validation_router
+from app.api.position_independent_routes import router as position_independent_router
 from pathlib import Path
 
 # Create FastAPI application
@@ -23,11 +24,11 @@ app = FastAPI(
     openapi_url="/api/openapi.json"
 )
 
-# CORS Configuration
+# CORS Configuration - Allow all origins for debugging
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
+    allow_origins=["*"],  # Temporarily allow all origins
+    allow_credentials=False,  # Must be False when using allow_origins=["*"]
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,6 +73,7 @@ async def favicon():
 
 # Include API routers
 app.include_router(validation_router)
+app.include_router(position_independent_router)
 
 
 # Mount static files (for future use)

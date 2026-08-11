@@ -449,16 +449,17 @@ class CLIIntegration:
                             missing = int(row[6] or 0) if len(row) > 6 else 0
                             extra = int(row[7] or 0) if len(row) > 7 else 0
 
-                            # Add to totals
-                            results['total_rows'] += compared
-                            results['identical_rows'] += identical
-                            results['different_rows'] += different
-
-                            # Calculate match percentage
+                            # Calculate match percentage FIRST
                             if compared > 0:
                                 match_pct = (identical / compared) * 100
                             else:
                                 match_pct = 0.0
+
+                            # Add to totals
+                            results['total_rows'] += compared
+                            results['identical_rows'] += identical
+                            results['different_rows'] += different
+                            print(f"[Parser] Sheet '{sheet_name}': compared={compared}, identical={identical}, different={different}, match={match_pct:.1f}%")
 
                             # Store sheet data
                             sheet_data_map[sheet_name] = {
@@ -557,10 +558,12 @@ class CLIIntegration:
                                     if 'missing_columns' not in sheet_data_map[sheet_name]:
                                         sheet_data_map[sheet_name]['missing_columns'] = []
                                     sheet_data_map[sheet_name]['missing_columns'].append(str(column_name))
+                                    print(f"[Column Parser] Added missing column '{column_name}' to sheet '{sheet_name}'")
                                 elif 'Extra in Target' in str(status):
                                     if 'extra_columns' not in sheet_data_map[sheet_name]:
                                         sheet_data_map[sheet_name]['extra_columns'] = []
                                     sheet_data_map[sheet_name]['extra_columns'].append(str(column_name))
+                                    print(f"[Column Parser] Added extra column '{column_name}' to sheet '{sheet_name}'")
                         except Exception as e:
                             print(f"Error parsing missing columns: {e}")
                             continue
@@ -729,6 +732,35 @@ class CLIIntegration:
 
                 # Convert sheet_data_map to list
                 results['sheet_results'] = list(sheet_data_map.values())
+
+                # Calculate totals for missing/extra rows and column names
+                total_missing_rows = 0
+                total_extra_rows = 0
+                total_missing_col_count = 0
+                total_extra_col_count = 0
+                all_missing_columns = []
+                all_extra_columns = []
+
+                for sheet in results['sheet_results']:
+                    total_missing_rows += sheet.get('missing_rows', 0)
+                    total_extra_rows += sheet.get('extra_rows', 0)
+
+                    missing_cols = sheet.get('missing_columns', [])
+                    extra_cols = sheet.get('extra_columns', [])
+
+                    total_missing_col_count += len(missing_cols)
+                    total_extra_col_count += len(extra_cols)
+
+                    all_missing_columns.extend(missing_cols)
+                    all_extra_columns.extend(extra_cols)
+
+                # Add totals to results
+                results['total_missing_rows'] = total_missing_rows
+                results['total_extra_rows'] = total_extra_rows
+                results['total_missing_columns'] = total_missing_col_count
+                results['total_extra_columns'] = total_extra_col_count
+                results['all_missing_column_names'] = all_missing_columns
+                results['all_extra_column_names'] = all_extra_columns
 
                 # Calculate overall match percentage
                 if results['total_rows'] > 0:

@@ -297,6 +297,8 @@ class SheetResult(BaseModel):
     target_cols: int = Field(default=0, description="Number of columns in target")
     exact_match_cols: int = Field(default=0, description="Columns with exact match")
     warning_match_cols: int = Field(default=0, description="Columns with warning match")
+    column_name_mismatches: int = Field(default=0, description="Column name mismatches (fuzzy matches like Year→booked_year)")
+    column_name_differences: List[tuple] = Field(default_factory=list, description="List of column name differences [(source, target)]")
     missing_rows: int = Field(default=0, description="Rows missing in target")
     extra_rows: int = Field(default=0, description="Extra rows in target")
     sample_differences: List[RowDifference] = Field(default_factory=list, description="Sample of row differences (first 10)")

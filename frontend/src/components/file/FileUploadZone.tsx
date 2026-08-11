@@ -49,7 +49,8 @@ const FileUploadZone: React.FC<FileUploadZoneProps> = ({
         elevation={hasFiles ? 0 : 0}
         {...getRootProps()}
         sx={{
-          p: 2,
+          p: 1.5,
+          minHeight: 100,
           border: '1px dashed',
           borderColor: hasFiles ? 'success.main' : isDragActive ? 'primary.main' : 'grey.400',
           backgroundColor: hasFiles ? alpha('#10b981', 0.05) : isDragActive ? alpha('#2563eb', 0.05) : disabled ? 'action.disabledBackground' : 'background.paper',

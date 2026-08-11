@@ -44,9 +44,28 @@ class SignatureEngine:
         """
         rules = self.config.normalization
 
-        # Handle nulls
-        if pd.isna(value) or value is None:
-            return ""
+        # Handle nulls - CRITICAL: treat NaN, None, and empty string as "0" for numeric contexts
+        # Business rule: empty/NaN in count columns should match 0
+        if pd.isna(value) or value is None or value == '':
+            return "0"
+
+        # Handle datetime/timestamp objects directly
+        if isinstance(value, (pd.Timestamp, datetime)):
+            if rules.normalize_dates:
+                # Truncate to minute precision
+                return value.strftime('%Y-%m-%d %H:%M')
+            else:
+                return value.strftime('%Y-%m-%d %H:%M:%S')
+
+        # Handle numeric values - normalize int/float differences
+        # CRITICAL: 1.0 should equal 1, 0.0 should equal 0
+        if isinstance(value, (int, float, np.int64, np.float64, np.int32, np.float32)):
+            # Check if it's effectively an integer
+            if float(value) == int(value):
+                return str(int(value))  # 1.0 -> "1"
+            else:
+                # Keep decimal precision
+                return str(round(float(value), rules.numeric_precision))
 
         # Convert to string
         val_str = str(value)
@@ -73,11 +92,12 @@ class SignatureEngine:
             except (ValueError, AttributeError):
                 pass
 
-        # Try date normalization
+        # Try date normalization (truncate to minutes to handle precision differences)
         if rules.normalize_dates:
             parsed_date = self._try_parse_date(val_str)
             if parsed_date:
-                val_str = parsed_date.strftime(rules.date_format)
+                # Truncate to minute precision (ignore seconds) to handle format differences
+                val_str = parsed_date.strftime('%Y-%m-%d %H:%M')
 
         return val_str
 
@@ -188,64 +208,34 @@ class SignatureEngine:
             for col in columns[1:]:
                 signature_strings = signature_strings + '|' + str_df[col]
 
-            # Hash all strings (still needs loop but much faster than row iteration)
+            # Hash all strings (ensure they are strings first)
             if self.hash_algo == "md5":
-                raw_sigs = signature_strings.apply(lambda s: hashlib.md5(s.encode('utf-8', errors='ignore')).hexdigest())
+                raw_sigs = signature_strings.apply(lambda s: hashlib.md5(str(s).encode('utf-8', errors='ignore')).hexdigest())
             else:
-                raw_sigs = signature_strings.apply(lambda s: hashlib.sha256(s.encode('utf-8', errors='ignore')).hexdigest())
+                raw_sigs = signature_strings.apply(lambda s: hashlib.sha256(str(s).encode('utf-8', errors='ignore')).hexdigest())
 
             result_df['__raw_sig__'] = raw_sigs
 
         if 'normalized' in signature_types:
-            # VECTORIZED NORMALIZATION
+            # NORMALIZED SIGNATURES using normalize_value() method
+            # This ensures consistency between batch and single-row normalization
             norm_df = compare_df.copy()
-            rules = self.config.normalization
 
             for col in columns:
-                col_data = norm_df[col]
-
-                # Handle nulls
-                col_data = col_data.fillna('')
-
-                # Convert to string
-                col_data = col_data.astype(str)
-
-                # String normalization (all vectorized)
-                if rules.lowercase:
-                    col_data = col_data.str.lower()
-
-                if rules.trim_whitespace:
-                    col_data = col_data.str.strip()
-
-                if rules.collapse_whitespace:
-                    col_data = col_data.str.replace(r'\s+', ' ', regex=True)
-
-                if rules.remove_special_chars:
-                    col_data = col_data.str.replace(r'[^a-zA-Z0-9\s]', '', regex=True)
-
-                # Try numeric normalization (vectorized where possible)
-                if rules.normalize_numeric_format:
-                    # Try to convert to numeric, keep original if fails
-                    numeric_col = pd.to_numeric(col_data.str.replace(',', ''), errors='coerce')
-                    # Round numeric values
-                    numeric_col = numeric_col.round(rules.numeric_precision)
-                    # Convert back to string only where numeric conversion succeeded
-                    mask = numeric_col.notna()
-                    col_data = col_data.copy()
-                    col_data[mask] = numeric_col[mask].astype(str)
-
-                norm_df[col] = col_data
+                # Apply normalize_value() to each cell in the column
+                # This ensures consistent normalization logic
+                norm_df[col] = compare_df[col].apply(self.normalize_value)
 
             # Concatenate normalized columns (vectorized)
             norm_signature_strings = norm_df[columns[0]]
             for col in columns[1:]:
                 norm_signature_strings = norm_signature_strings + '|' + norm_df[col]
 
-            # Hash (apply is fastest for hashing)
+            # Hash (apply is fastest for hashing, ensure strings)
             if self.hash_algo == "md5":
-                norm_sigs = norm_signature_strings.apply(lambda s: hashlib.md5(s.encode('utf-8', errors='ignore')).hexdigest())
+                norm_sigs = norm_signature_strings.apply(lambda s: hashlib.md5(str(s).encode('utf-8', errors='ignore')).hexdigest())
             else:
-                norm_sigs = norm_signature_strings.apply(lambda s: hashlib.sha256(s.encode('utf-8', errors='ignore')).hexdigest())
+                norm_sigs = norm_signature_strings.apply(lambda s: hashlib.sha256(str(s).encode('utf-8', errors='ignore')).hexdigest())
 
             result_df['__normalized_sig__'] = norm_sigs
 
@@ -338,6 +328,11 @@ class ColumnMapper:
         used_target = set()
         details = []
 
+        print(f"[ColumnMapper] Attempting to map columns:")
+        print(f"  Source columns ({len(source_cols)}): {source_cols[:10]}")  # Show first 10
+        print(f"  Target columns ({len(target_cols)}): {target_cols[:10]}")  # Show first 10
+        print(f"  Similarity threshold: {self.config.column_mapping.similarity_threshold}")
+
         # Phase 1: Exact matches
         for src in source_cols:
             if src in target_cols:
@@ -350,9 +345,13 @@ class ColumnMapper:
                     'status': 'exact'
                 })
 
+        print(f"[ColumnMapper] Exact matches: {len(mapping)}")
+
         # Phase 2: Fuzzy matches
         unmapped_src = [c for c in source_cols if c not in mapping]
         available_tgt = [c for c in target_cols if c not in used_target]
+
+        print(f"[ColumnMapper] Attempting fuzzy matching for {len(unmapped_src)} unmapped columns")
 
         for src in unmapped_src:
             best_match = None
@@ -366,6 +365,7 @@ class ColumnMapper:
                     best_match = tgt
 
             if best_match:
+                print(f"[ColumnMapper] Fuzzy match: '{src}' -> '{best_match}' (score: {best_score:.2f})")
                 mapping[src] = best_match
                 used_target.add(best_match)
                 available_tgt.remove(best_match)
@@ -376,10 +376,28 @@ class ColumnMapper:
                     'score': best_score,
                     'status': 'fuzzy'
                 })
+            else:
+                # Show why it didn't match
+                best_attempts = []
+                for tgt in available_tgt[:5]:  # Show top 5
+                    score = self.calculate_similarity(src, tgt)
+                    best_attempts.append((tgt, score))
+                best_attempts.sort(key=lambda x: x[1], reverse=True)
+                print(f"[ColumnMapper] No match for '{src}'. Best attempts: {best_attempts[:3]}")
 
         # Unmapped
         final_unmapped_src = [c for c in source_cols if c not in mapping]
         final_unmapped_tgt = [c for c in target_cols if c not in used_target]
+
+        print(f"[ColumnMapper] Mapping complete:")
+        print(f"  Total mapped: {len(mapping)}")
+        print(f"  Unmapped source: {len(final_unmapped_src)}")
+        print(f"  Unmapped target: {len(final_unmapped_tgt)}")
+
+        if len(mapping) == 0:
+            print(f"[ColumnMapper] ERROR: No columns could be mapped!")
+            print(f"  Source columns: {source_cols}")
+            print(f"  Target columns: {target_cols}")
 
         return {
             'mapping': mapping,

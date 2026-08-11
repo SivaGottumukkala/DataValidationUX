@@ -25,6 +25,8 @@ class ValidationResult:
         self.duplicate_analysis = []
         self.stats = {}
         self.duration = 0.0
+        self.original_source_column_count = 0  # Store original column count before any modifications
+        self.original_target_column_count = 0  # Store original column count before any modifications
 
 
 class EnterpriseValidator:
@@ -74,6 +76,10 @@ class EnterpriseValidator:
         start_time = time.time()
         result = ValidationResult()
 
+        # Store original column counts BEFORE any modifications
+        result.original_source_column_count = len(self.source_df.columns)
+        result.original_target_column_count = len(self.target_df.columns)
+
         # STEP 1: Column Mapping
         print("\n[STEP 1] Column mapping...")
 
@@ -88,17 +94,41 @@ class EnterpriseValidator:
         print(f"  Unmapped source: {len(column_map_result['unmapped_source'])}")
         print(f"  Unmapped target: {len(column_map_result['unmapped_target'])}")
 
+        # Track column name mismatches separately
+        result.column_name_mismatches = []
+
         if not column_map_result['mapping']:
             raise ValueError("No columns could be mapped between source and target")
 
         # Get columns to compare
-        compare_columns = list(column_map_result['mapping'].keys())
+        # CRITICAL: Only use EXACT column name matches for row validation
+        # Fuzzy matches (Year→booked_year) are COLUMN warnings, not ROW failures
+        exact_match_columns = []
+        fuzzy_match_columns = []
 
-        # Apply column mapping to target for comparison
-        target_mapped = self.target_df.copy()
         for src_col, tgt_col in column_map_result['mapping'].items():
-            if tgt_col != src_col and tgt_col in target_mapped.columns:
-                target_mapped[src_col] = target_mapped[tgt_col]
+            if src_col == tgt_col:
+                exact_match_columns.append(src_col)
+            else:
+                fuzzy_match_columns.append((src_col, tgt_col))
+
+        # Maintain source column order
+        source_col_order = list(self.source_df.columns)
+        compare_columns = [col for col in source_col_order if col in exact_match_columns]
+
+        print(f"  Exact match columns: {len(exact_match_columns)}")
+        print(f"  Fuzzy match columns (column name warnings): {len(fuzzy_match_columns)}")
+        if fuzzy_match_columns:
+            for src, tgt in fuzzy_match_columns[:5]:
+                print(f"    '{src}' != '{tgt}' (column name mismatch)")
+
+        # Store for stats
+        result.column_name_mismatches = fuzzy_match_columns
+
+        # Create target dataframe with only exact-match columns
+        target_mapped = self.target_df[compare_columns].copy()
+
+        print(f"  Columns used for row validation: {len(compare_columns)}")
 
         # STEP 2: Generate Signatures
         print(f"\n[STEP 2] Generating signatures for {len(self.source_df)} + {len(target_mapped)} rows...")
@@ -165,9 +195,13 @@ class EnterpriseValidator:
             'total_matched': total_matched,
             'unmatched_source': len(result.unmatched_source),
             'unmatched_target': len(result.unmatched_target),
+            # Missing = rows in source that have no match in target
+            # Extra = rows in target that have no match in source
+            # These represent actual data differences, not just row count differences
             'missing_rows': len(result.unmatched_source),
             'extra_rows': len(result.unmatched_target),
             'duplicate_signatures': len(result.duplicate_analysis),
+            'column_name_mismatches': len(result.column_name_mismatches),
             'columns_mapped': len(column_map_result['mapping']),
             'columns_unmapped_source': len(column_map_result['unmapped_source']),
             'columns_unmapped_target': len(column_map_result['unmapped_target']),

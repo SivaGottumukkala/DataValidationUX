@@ -37,9 +37,78 @@ def normalize_column_name(col_name):
     """Normalize column name for comparison (lowercase, remove ALL spaces and special chars)"""
     # Remove all spaces, convert to lowercase
     normalized = str(col_name).strip().lower()
-    # Remove all whitespace characters
-    normalized = re.sub(r'\s+', '', normalized)
+    # Remove all whitespace characters and underscores for fuzzy matching
+    normalized = re.sub(r'[\s_]+', '', normalized)
     return normalized
+
+
+def fuzzy_match_column_names(source_cols, target_cols):
+    """
+    Fuzzy match column names: Emp ID vs EM_ID, Year vs booked_year, etc.
+
+    Matching strategies:
+    1. Exact match (normalized)
+    2. Substring match: "Year" in "booked_year"
+    3. Similarity >= 60%
+
+    Returns:
+        dict: {source_col: (target_col, match_type, similarity)}
+        match_type: 'exact', 'fuzzy', 'missing'
+    """
+    import difflib
+
+    matches = {}
+    matched_target_cols = set()
+
+    for src_col in source_cols:
+        src_norm = normalize_column_name(src_col)
+
+        # Strategy 1: Try exact match first
+        exact_match = None
+        for tgt_col in target_cols:
+            if normalize_column_name(tgt_col) == src_norm:
+                exact_match = tgt_col
+                break
+
+        if exact_match:
+            matches[src_col] = (exact_match, 'exact', 1.0)
+            matched_target_cols.add(exact_match)
+        else:
+            # Strategy 2 & 3: Fuzzy match with substring detection
+            best_match = None
+            best_similarity = 0.0
+            match_reason = 'similarity'
+
+            for tgt_col in target_cols:
+                if tgt_col in matched_target_cols:
+                    continue
+
+                tgt_norm = normalize_column_name(tgt_col)
+
+                # Check if one contains the other (substring match)
+                # "year" in "bookedyear" or "bookedyear" in "year"
+                if src_norm in tgt_norm or tgt_norm in src_norm:
+                    similarity = 0.8  # High similarity for substring matches
+                    match_reason = 'substring'
+                else:
+                    # Regular similarity check
+                    similarity = difflib.SequenceMatcher(None, src_norm, tgt_norm).ratio()
+                    match_reason = 'similarity'
+
+                # Lower threshold to 60% to catch more cases
+                if similarity > best_similarity and similarity >= 0.6:
+                    best_similarity = similarity
+                    best_match = tgt_col
+
+            if best_match:
+                matches[src_col] = (best_match, 'fuzzy', best_similarity)
+                matched_target_cols.add(best_match)
+                # Log fuzzy matches (without special characters)
+                print(f"      Fuzzy matched: '{src_col}' <-> '{best_match}' ({best_similarity:.0%})")
+            else:
+                matches[src_col] = (None, 'missing', 0.0)
+
+    return matches
 
 
 def analyze_column_difference(src_col, tgt_col):
@@ -161,111 +230,337 @@ def safe_value(val):
     elif isinstance(val, (pd.Timestamp, datetime)):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     else:
-        return str(val)
+        str_val = str(val)
+        # Prevent Excel from treating strings as formulas
+        # If string starts with =, +, -, @ prefix with single quote
+        if str_val and str_val[0] in ('=', '+', '-', '@'):
+            return "'" + str_val
+        return str_val
+
+
+def match_rows_by_content(source_df, target_df, column_mapping):
+    """
+    Match rows by content (position-independent)
+
+    Returns:
+        dict with:
+        - matched_rows: List of (source_idx, target_idx) pairs
+        - identical_count: Number of rows with identical content
+        - missing_in_target: List of source row indices not in target
+        - extra_in_target: List of target row indices not in source
+    """
+    import hashlib
+    from collections import defaultdict
+
+    compare_cols = list(column_mapping.keys())
+
+    # PERFORMANCE: TRUE vectorization for 1M+ rows - NO iterrows, NO apply(axis=1)
+    def generate_signatures_vectorized(df, cols, col_map=None, is_target=False):
+        """
+        Fast vectorized signature generation using numpy arrays
+        Handles 1M+ rows in seconds, not minutes
+        """
+        # Select and reorder columns
+        if is_target:
+            selected_cols = [col_map.get(col, col) for col in cols if col_map.get(col, col) in df.columns]
+        else:
+            selected_cols = [col for col in cols if col in df.columns]
+
+        if not selected_cols:
+            return pd.Series([''] * len(df), index=df.index)
+
+        df_subset = df[selected_cols].copy()
+
+        # Normalize each column: numbers to float string, strings to lowercase
+        for col in df_subset.columns:
+            try:
+                if pd.api.types.is_numeric_dtype(df_subset[col]):
+                    # Convert to FLOAT first, then to string - ensures 45 and 45.0 produce same string
+                    series = df_subset[col].astype(float).astype(str)
+                    # Replace 'nan' with empty string
+                    df_subset[col] = series.str.replace('nan', '', regex=False)
+                elif pd.api.types.is_datetime64_any_dtype(df_subset[col]):
+                    # Datetime: convert to ISO string format
+                    series = df_subset[col].astype(str)
+                    df_subset[col] = series.str.strip().str.lower()
+                else:
+                    # String: lowercase and strip
+                    series = df_subset[col].fillna('').astype(str)
+                    df_subset[col] = series.str.strip().str.lower()
+            except Exception as e:
+                # Fallback: just convert to string
+                print(f"      Warning: Column '{col}' normalization failed ({e}), using basic string conversion")
+                df_subset[col] = df_subset[col].fillna('').astype(str)
+
+        # TRUE VECTORIZATION: Use numpy array operations
+        # Convert to numpy array of strings
+        arr = df_subset.values.astype(str)
+
+        # Concatenate columns using numpy (MUCH faster than apply)
+        # Create array of separators
+        sep = np.full((arr.shape[0], 1), '|')
+
+        # Build concatenated strings using list comprehension (faster than apply)
+        # For each row, join all column values with |
+        concatenated = ['|'.join(row) for row in arr]
+
+        # Hash in batch using list comprehension (faster than apply)
+        signatures = [hashlib.md5(s.encode()).hexdigest() for s in concatenated]
+
+        return pd.Series(signatures, index=df.index)
+
+    # Generate signatures for all rows (FAST - vectorized)
+    print(f"    [Performance] Generating signatures for {len(source_df)} source + {len(target_df)} target rows...")
+    source_signatures = generate_signatures_vectorized(source_df, compare_cols, column_mapping, is_target=False)
+    target_signatures = generate_signatures_vectorized(target_df, compare_cols, column_mapping, is_target=True)
+
+    # Build signature dictionaries
+    source_sigs = defaultdict(list)
+    target_sigs = defaultdict(list)
+
+    for idx, sig in source_signatures.items():
+        source_sigs[sig].append(idx)
+
+    for idx, sig in target_signatures.items():
+        target_sigs[sig].append(idx)
+
+    # DEBUG: For small sheets, show signature details
+    if len(source_df) <= 10 and len(target_df) <= 10:
+        print(f"    [DEBUG] Source signatures: {len(source_sigs)} unique")
+        print(f"    [DEBUG] Target signatures: {len(target_sigs)} unique")
+        print(f"    [DEBUG] Common signatures: {len(set(source_sigs.keys()) & set(target_sigs.keys()))}")
+
+        # DEBUG: Show first 3 rows (commented out - verbose)
+        # print(f"    [DEBUG] First 3 source rows:")
+        # for idx, row in source_df.head(3).iterrows():
+        #     values = [str(row[col]).strip().lower() if pd.notna(row[col]) else "" for col in compare_cols]
+        #     print(f"      Row {idx}: values={values[:5]}")
+
+        # print(f"    [DEBUG] First 3 target rows:")
+        # for idx, row in target_df.head(3).iterrows():
+        #     values = [str(row[column_mapping[col]]).strip().lower() if pd.notna(row[column_mapping[col]]) else "" for col in compare_cols]
+        #     print(f"      Row {idx}: values={values[:5]}")
+
+    # Match rows
+    matched_pairs = []
+    source_matched = set()
+    target_matched = set()
+
+    for sig in source_sigs:
+        if sig in target_sigs:
+            src_indices = source_sigs[sig]
+            tgt_indices = target_sigs[sig]
+
+            # Match as many as possible
+            for src_idx, tgt_idx in zip(src_indices, tgt_indices):
+                matched_pairs.append((src_idx, tgt_idx))
+                source_matched.add(src_idx)
+                target_matched.add(tgt_idx)
+
+    # Find unmatched rows
+    all_source_indices = set(source_df.index)
+    all_target_indices = set(target_df.index)
+
+    missing_in_target = list(all_source_indices - source_matched)
+    extra_in_target = list(all_target_indices - target_matched)
+
+    return {
+        'matched_pairs': matched_pairs,
+        'identical_count': len(matched_pairs),
+        'missing_in_target': missing_in_target,
+        'extra_in_target': extra_in_target
+    }
 
 
 def compare_row_by_row(source_df, target_df, column_mapping):
     """
     Compare DataFrames row-by-row using column mapping
+    NOW WITH CONTENT-BASED MATCHING (position-independent)
 
     Args:
         source_df: Source DataFrame
         target_df: Target DataFrame
         column_mapping: dict mapping source column names to target column names
     """
-    # Get columns to compare (mapped columns only)
-    compare_cols = list(column_mapping.keys())
+    # STEP 1: Match rows by content (position-independent)
+    print("    [Content Matching] Matching rows by content...")
+    matching_result = match_rows_by_content(source_df, target_df, column_mapping)
 
-    # CRITICAL: Check for missing/extra columns
-    source_cols = set(source_df.columns)
-    target_cols = set(target_df.columns)
-    missing_in_target = source_cols - target_cols
-    extra_in_target = target_cols - source_cols
+    identical_count = matching_result['identical_count']
+    missing_count = len(matching_result['missing_in_target'])
+    extra_count = len(matching_result['extra_in_target'])
 
-    min_rows = min(len(source_df), len(target_df))
+    print(f"    [Content Matching] Found {identical_count} identical rows, {missing_count} missing, {extra_count} extra")
 
-    # HIGHLY OPTIMIZED: Vectorized comparison - 100x faster
+    # STEP 2: FUZZY MATCHING - Find rows with differences (not exact matches but similar)
+    # For unmatched rows, find best match by column similarity (>=70% threshold)
+
+    rows_with_differences = []  # Rows that are similar but have some cell differences
+    truly_missing = []  # Rows in source with no similar match in target
+    truly_extra = []  # Rows in target with no similar match in source
     difference_details = []
 
-    # Truncate to min_rows for comparison
-    source_subset = source_df.head(min_rows).reset_index(drop=True)
-    target_subset = target_df.head(min_rows).reset_index(drop=True)
+    compare_cols = list(column_mapping.keys())
+    similarity_threshold = 0.70  # 70% columns must match
 
-    # Step 1: Identify rows with differences using vectorized comparison
-    rows_with_diffs = set()
-    col_differences = {}  # Store which columns differ for each row
+    # PERFORMANCE FIX: Skip fuzzy matching for large datasets (>100 unmatched rows)
+    # Fuzzy matching is O(n²) and causes 82+ second delays for 1000+ unmatched rows
+    max_fuzzy_match = 100
 
-    # Check common columns first
-    for src_col in compare_cols:
-        tgt_col = column_mapping[src_col]
-        src_vals = source_subset[src_col].values
-        tgt_vals = target_subset[tgt_col].values
+    if missing_count > 0 or extra_count > 0:
+        # Check if dataset is too large for fuzzy matching
+        if missing_count > max_fuzzy_match or extra_count > max_fuzzy_match:
+            print(f"    [Fuzzy Matching] SKIPPED - Dataset too large ({missing_count} missing, {extra_count} extra rows)")
+            print(f"    [Performance] Fuzzy matching would require {missing_count * extra_count:,} comparisons")
+            print(f"    [Result] All unmatched rows marked as truly missing/extra for speed")
 
-        # Vectorized comparison
-        if pd.api.types.is_numeric_dtype(source_subset[src_col]):
-            # Numeric comparison
-            diff_mask = ~np.isclose(
-                np.nan_to_num(src_vals, nan=0.0),
-                np.nan_to_num(tgt_vals, nan=0.0),
-                rtol=1e-9, atol=1e-9
-            ) | (pd.isna(src_vals) != pd.isna(tgt_vals))
+            # Fast path: No fuzzy matching, mark all as missing/extra
+            truly_missing = matching_result['missing_in_target']
+            truly_extra = matching_result['extra_in_target']
         else:
-            # String comparison - use pandas vectorized string operations
-            src_series = source_subset[src_col].astype(str).str.strip()
-            tgt_series = target_subset[tgt_col].astype(str).str.strip()
-            diff_mask = (src_series != tgt_series).values
+            # Small dataset: Safe to do fuzzy matching
+            print(f"    [Fuzzy Matching] Finding similar rows (>={int(similarity_threshold*100)}% columns match)...")
 
-        # Store differences
-        diff_indices = np.where(diff_mask)[0]
-        for idx in diff_indices:
-            rows_with_diffs.add(idx)
-            if idx not in col_differences:
-                col_differences[idx] = {}
-            col_differences[idx][src_col] = (src_vals[idx], tgt_vals[idx])
+            # Track which target rows have been matched
+            target_matched_in_fuzzy = set()
 
-    # Add missing/extra column differences
-    for col in missing_in_target:
-        for idx in range(min_rows):
-            rows_with_diffs.add(idx)
-            if idx not in col_differences:
-                col_differences[idx] = {}
-            col_differences[idx][col] = (source_subset.at[idx, col], 'COLUMN_MISSING')
+            # For each unmatched source row, find best matching target row
+            for src_idx in matching_result['missing_in_target']:
+                src_row = source_df.loc[src_idx]
 
-    for col in extra_in_target:
-        for idx in range(min_rows):
-            rows_with_diffs.add(idx)
-            if idx not in col_differences:
-                col_differences[idx] = {}
-            col_differences[idx][col] = ('COLUMN_MISSING', target_subset.at[idx, col])
+                best_match_idx = None
+                best_match_count = 0
+                best_match_percentage = 0.0
 
-    # Step 2: Build difference details only for rows with differences
-    for idx in sorted(rows_with_diffs):
-        differences = {}
-        for col, (src_val, tgt_val) in col_differences[idx].items():
-            if tgt_val == 'COLUMN_MISSING':
-                differences[col] = {"source": safe_value(src_val), "target": "COLUMN MISSING"}
-            elif src_val == 'COLUMN_MISSING':
-                differences[col] = {"source": "COLUMN MISSING", "target": safe_value(tgt_val)}
-            else:
-                differences[col] = {"source": safe_value(src_val), "target": safe_value(tgt_val)}
+                # Compare against all unmatched target rows
+                for tgt_idx in matching_result['extra_in_target']:
+                    if tgt_idx in target_matched_in_fuzzy:
+                        continue  # Already matched to another source row
 
-        difference_details.append({
-            "row_index": int(idx),
-            "differences": differences
+                    tgt_row = target_df.loc[tgt_idx]
+                    match_count = 0
+
+                    # Count how many columns match
+                    for src_col in compare_cols:
+                        tgt_col = column_mapping[src_col]
+                        src_val = str(src_row[src_col]).strip().lower() if pd.notna(src_row[src_col]) else ""
+                        tgt_val = str(tgt_row[tgt_col]).strip().lower() if pd.notna(tgt_row[tgt_col]) else ""
+
+                        if src_val == tgt_val:
+                            match_count += 1
+
+                    match_percentage = match_count / len(compare_cols) if compare_cols else 0
+
+                    if match_count > best_match_count:
+                        best_match_count = match_count
+                        best_match_percentage = match_percentage
+                        best_match_idx = tgt_idx
+
+                # If found a similar row (>=70% columns match)
+                if best_match_idx is not None and best_match_percentage >= similarity_threshold:
+                    target_matched_in_fuzzy.add(best_match_idx)
+                    tgt_row = target_df.loc[best_match_idx]
+
+                    # Record as "row with differences"
+                    row_differences = {
+                        'source_index': int(src_idx),
+                        'target_index': int(best_match_idx),
+                        'match_percentage': best_match_percentage,
+                        'differences': {}
+                    }
+
+                    # Find which specific columns differ
+                    for src_col in compare_cols:
+                        tgt_col = column_mapping[src_col]
+                        src_val = src_row[src_col]
+                        tgt_val = tgt_row[tgt_col]
+
+                        # Normalize for comparison
+                        src_str = str(src_val).strip().lower() if pd.notna(src_val) else ""
+                        tgt_str = str(tgt_val).strip().lower() if pd.notna(tgt_val) else ""
+
+                        if src_str != tgt_str:
+                            # Detect what type of difference this is
+                            src_raw = str(src_val) if pd.notna(src_val) else ""
+                            tgt_raw = str(tgt_val) if pd.notna(tgt_val) else ""
+
+                            if src_raw.strip() == tgt_raw.strip():
+                                # Only whitespace differs
+                                reason = f"Whitespace difference: '{src_raw}' vs '{tgt_raw}'"
+                            elif src_raw.lower() == tgt_raw.lower():
+                                # Only case differs
+                                reason = f"Case difference: '{src_raw}' vs '{tgt_raw}'"
+                            else:
+                                # Actual value difference
+                                reason = f"Value differs: '{src_raw}' vs '{tgt_raw}'"
+
+                            row_differences['differences'][src_col] = {
+                                'source': safe_value(src_val),
+                                'target': safe_value(tgt_val),
+                                'reason': reason
+                            }
+
+                            # Also add to flat difference_details for compatibility
+                            difference_details.append({
+                                'row': int(src_idx),
+                                'column': src_col,
+                                'source_value': safe_value(src_val),
+                                'target_value': safe_value(tgt_val),
+                                'difference_type': 'value_mismatch'
+                            })
+
+                    rows_with_differences.append(row_differences)
+                else:
+                    # No similar row found - truly missing from target
+                    truly_missing.append(src_idx)
+
+            # Remaining unmatched target rows are truly extra
+            for tgt_idx in matching_result['extra_in_target']:
+                if tgt_idx not in target_matched_in_fuzzy:
+                    truly_extra.append(tgt_idx)
+
+            print(f"    [Fuzzy Matching] Found {len(rows_with_differences)} rows with differences, {len(truly_missing)} truly missing, {len(truly_extra)} truly extra")
+
+    # STEP 3: Convert rows_with_differences to sheet-compatible format
+    formatted_difference_details = []
+    for row_diff in rows_with_differences:
+        formatted_difference_details.append({
+            'source_index': row_diff['source_index'],
+            'target_index': row_diff['target_index'],
+            'row_index': row_diff['source_index'],  # For backward compatibility
+            'differences': row_diff['differences']
         })
 
-    different_rows = len(difference_details)
-    identical_rows = min_rows - different_rows
-    missing_rows = len(source_df) - min_rows
-    extra_rows = len(target_df) - min_rows
+    # STEP 4: Return results - NEW LOGIC based on user requirements
+    # When row counts match: missing/extra become "different rows"
+    # When row counts don't match: keep missing/extra separate
+    compared_rows = min(len(source_df), len(target_df))  # Comparable rows
+    row_count_matches = (len(source_df) == len(target_df))
+
+    if row_count_matches:
+        # Row counts match: All unmatched rows are "different" (not missing/extra)
+        different_rows_count = len(source_df) - identical_count
+        missing_rows_count = 0
+        extra_rows_count = 0
+        print(f"    [Result] Row counts match: {identical_count} identical, {different_rows_count} different")
+    else:
+        # Row counts differ: Keep missing/extra separate
+        different_rows_count = len(rows_with_differences)
+        missing_rows_count = len(truly_missing)
+        extra_rows_count = len(truly_extra)
+        print(f"    [Result] Row counts differ: {identical_count} identical, {different_rows_count} different, {missing_rows_count} missing, {extra_rows_count} extra")
 
     return {
-        "compared_rows": min_rows,
-        "identical_rows": identical_rows,
-        "different_rows": different_rows,
-        "missing_rows": missing_rows,
-        "extra_rows": extra_rows,
-        "difference_details": difference_details
+        'compared_rows': compared_rows,
+        'identical_rows': identical_count,
+        'different_rows': different_rows_count,
+        'missing_rows': missing_rows_count,
+        'extra_rows': extra_rows_count,
+        'rows_with_differences': rows_with_differences,
+        'truly_missing_indices': truly_missing,
+        'truly_extra_indices': truly_extra,
+        'difference_details': formatted_difference_details,
+        'identical': (identical_count == len(source_df) == len(target_df) and different_rows_count == 0)
     }
 
 
@@ -432,23 +727,70 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
                 if 'Unnamed: 0' in target_df.columns:
                     target_df = target_df.drop(columns=['Unnamed: 0'])
 
-            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns")
-            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns")
+            # CRITICAL: Remove completely empty rows (all cells empty/blank/whitespace)
+            # PERFORMANCE: Use simple dropna - much faster than complex filtering
+            source_df = source_df.dropna(how='all').reset_index(drop=True)
+            target_df = target_df.dropna(how='all').reset_index(drop=True)
 
-            # Smart column matching
-            col_match = match_columns(list(source_df.columns), list(target_df.columns))
+            # ALSO remove rows that are just underscore separators (_____)
+            def is_separator_row(row):
+                """Check if row contains only underscores/whitespace (formatting separator)"""
+                for val in row:
+                    if pd.notna(val):
+                        str_val = str(val).strip()
+                        if str_val and not all(c in '_- \t' for c in str_val):
+                            return False  # Found real data
+                return True  # All empty or all separators
 
-            # Build column mapping for comparison
+            # Remove separator rows
+            source_df = source_df[~source_df.apply(is_separator_row, axis=1)].reset_index(drop=True)
+            target_df = target_df[~target_df.apply(is_separator_row, axis=1)].reset_index(drop=True)
+
+            print(f"  Source: {len(source_df)} rows, {len(source_df.columns)} columns (after removing empty rows)")
+            print(f"  Target: {len(target_df)} rows, {len(target_df.columns)} columns (after removing empty rows)")
+
+            # Smart column matching with fuzzy matching (TEMPORARILY DISABLED FOR DEBUGGING)
+            # fuzzy_matches = fuzzy_match_column_names(list(source_df.columns), list(target_df.columns))
+            # TEMP: Use simple exact matching only
+            fuzzy_matches = {}
+            for src_col in source_df.columns:
+                src_norm = normalize_column_name(src_col)
+                found = False
+                for tgt_col in target_df.columns:
+                    if normalize_column_name(tgt_col) == src_norm:
+                        fuzzy_matches[src_col] = (tgt_col, 'exact', 1.0)
+                        found = True
+                        break
+                if not found:
+                    fuzzy_matches[src_col] = (None, 'missing', 0.0)
+
+            # Categorize matches
+            exact_matches = []
+            name_mismatches = []  # Fuzzy matches like "Emp ID" vs "EM_ID"
+            truly_missing = []
             column_mapping = {}
-            for src, tgt in col_match['exact_matches']:
-                column_mapping[src] = tgt
-            for src, tgt, reason in col_match['warning_matches']:
-                column_mapping[src] = tgt
 
-            print(f"  Exact matches: {len(col_match['exact_matches'])}")
-            print(f"  Warning matches: {len(col_match['warning_matches'])}")
-            print(f"  Missing: {len(col_match['missing_from_target'])}")
-            print(f"  Extra: {len(col_match['extra_in_target'])}")
+            for src_col, (tgt_col, match_type, similarity) in fuzzy_matches.items():
+                if match_type == 'exact':
+                    exact_matches.append((src_col, tgt_col))
+                    column_mapping[src_col] = tgt_col
+                elif match_type == 'fuzzy':
+                    name_mismatches.append((src_col, tgt_col, similarity))
+                    column_mapping[src_col] = tgt_col  # Still use for comparison!
+                else:  # missing
+                    truly_missing.append(src_col)
+
+            # Find extra columns in target
+            all_matched_target_cols = set(tgt for tgt, _, _ in fuzzy_matches.values() if tgt is not None)
+            extra_in_target = [col for col in target_df.columns if col not in all_matched_target_cols]
+
+            print(f"  Exact matches: {len(exact_matches)}")
+            print(f"  Name mismatches (fuzzy): {len(name_mismatches)}")
+            if name_mismatches:
+                for src, tgt, sim in name_mismatches[:3]:  # Show first 3
+                    print(f"    '{src}' ~= '{tgt}' ({sim:.0%} similar)")
+            print(f"  Truly missing: {len(truly_missing)}")
+            print(f"  Extra in target: {len(extra_in_target)}")
 
             # Compare rows
             import time
@@ -472,10 +814,10 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
                 "sheet": sheet_name,
                 "source_cols": len(source_df.columns),
                 "target_cols": len(target_df.columns),
-                "exact_matches": len(col_match['exact_matches']),
-                "warning_matches": col_match['warning_matches'],
-                "missing": col_match['missing_from_target'],
-                "extra": col_match['extra_in_target']
+                "exact_matches": len(exact_matches),
+                "name_mismatches": name_mismatches,  # NEW: Fuzzy matches
+                "missing": truly_missing,
+                "extra": extra_in_target
             })
 
             # Create sheets
@@ -527,12 +869,20 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
 
                 # Collect all columns that have differences
                 columns_with_diffs = set()
-                for diff in result['difference_details']:
-                    columns_with_diffs.update(diff['differences'].keys())
+                if result['difference_details']:
+                    for diff in result['difference_details']:
+                        # Handle both old format (with 'differences' key) and new format (with 'column' key)
+                        if 'differences' in diff:
+                            columns_with_diffs.update(diff['differences'].keys())
+                        elif 'column' in diff:
+                            columns_with_diffs.add(diff['column'])
 
                 # Sort and display
                 columns_with_diffs = sorted(columns_with_diffs)
-                ws_comp.append(["Columns", ", ".join(columns_with_diffs), f"Total: {len(columns_with_diffs)} column(s) have differences"])
+                if columns_with_diffs:
+                    ws_comp.append(["Columns", ", ".join(columns_with_diffs), f"Total: {len(columns_with_diffs)} column(s) have differences"])
+                else:
+                    ws_comp.append(["Columns", "No column-level differences", "Content matching used"])
                 ws_comp.cell(ws_comp.max_row, 1).fill = YELLOW_FILL
                 ws_comp.cell(ws_comp.max_row, 1).font = Font(bold=True)
                 ws_comp.cell(ws_comp.max_row, 2).fill = YELLOW_FILL
@@ -549,30 +899,30 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
             ws_comp.cell(ws_comp.max_row, 1).font = Font(bold=True, size=12)
             ws_comp.append([])
 
-            ws_comp.append(["Exact Matches", len(col_match['exact_matches']), "Columns with identical names"])
+            ws_comp.append(["Exact Matches", len(exact_matches), "Columns with identical names"])
             ws_comp.cell(ws_comp.max_row, 1).fill = GREEN_FILL
 
-            if col_match['warning_matches']:
-                ws_comp.append(["Matched with WARNINGS", len(col_match['warning_matches']), "Column NAMES differ (case/space) BUT row DATA is compared correctly"])
+            if name_mismatches:
+                ws_comp.append(["Matched with WARNINGS", len(name_mismatches), "Column NAMES differ (case/space) BUT row DATA is compared correctly"])
                 ws_comp.cell(ws_comp.max_row, 1).fill = ORANGE_FILL
                 ws_comp.cell(ws_comp.max_row, 1).font = Font(bold=True)
                 ws_comp.cell(ws_comp.max_row, 3).font = Font(bold=True, italic=True, color="0000FF")
 
-                for src, tgt, reason in col_match['warning_matches']:
+                for src, tgt, reason in name_mismatches:
                     ws_comp.append([f"  '{src}' vs '{tgt}'", reason, "[OK] Values in these columns ARE matched"])
                     ws_comp.cell(ws_comp.max_row, 2).fill = YELLOW_FILL
                     ws_comp.cell(ws_comp.max_row, 3).font = Font(italic=True, color="008000")
 
-            if col_match['missing_from_target']:
-                ws_comp.append(["Truly MISSING from Target", len(col_match['missing_from_target']), "Columns not found in target"])
+            if truly_missing:
+                ws_comp.append(["Truly MISSING from Target", len(truly_missing), "Columns not found in target"])
                 ws_comp.cell(ws_comp.max_row, 1).fill = RED_FILL
-                for col in col_match['missing_from_target']:
+                for col in truly_missing:
                     ws_comp.append([f"  {col}", "", ""])
 
-            if col_match['extra_in_target']:
-                ws_comp.append(["Extra in Target", len(col_match['extra_in_target']), "Columns only in target"])
+            if extra_in_target:
+                ws_comp.append(["Extra in Target", len(extra_in_target), "Columns only in target"])
                 ws_comp.cell(ws_comp.max_row, 1).fill = GREEN_FILL
-                for col in col_match['extra_in_target']:
+                for col in extra_in_target:
                     ws_comp.append([f"  {col}", "", ""])
 
             ws_comp.append([])
@@ -612,48 +962,61 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
                     ws_comp.cell(ws_comp.max_row, 1).font = Font(italic=True, color="FF0000")
                     ws_comp.append([])
 
-                # Collect cells to highlight (batch at end for speed)
-                cells_to_highlight = []
+                # Collect cells to highlight with their difference details
+                cells_to_highlight = []  # (row, col, reason)
 
                 for diff in diffs_to_process:
-                    row_idx = diff['row_index']
+                    # Handle new fuzzy matching format (row_index for backward compat)
+                    src_idx = diff.get('source_index', diff.get('row_index'))
+                    tgt_idx = diff.get('target_index', diff.get('row_index'))
                     differences = diff['differences']
 
                     # Fast array access - write SOURCE row
-                    src_values = [row_idx, "SOURCE"]
+                    src_values = [f"Src:{src_idx}", "SOURCE"]
                     for col in compare_cols:
-                        src_values.append(safe_value(source_values[row_idx, source_col_idx[col]]))
+                        if col in source_col_idx:
+                            src_values.append(safe_value(source_values[src_idx, source_col_idx[col]]))
+                        else:
+                            src_values.append("")
                     ws_comp.append(src_values)
                     src_row = ws_comp.max_row
 
-                    # Mark cells with differences for highlighting
-                    for col_name in differences.keys():
+                    # Mark cells with differences for highlighting (with reason)
+                    for col_name, diff_info in differences.items():
                         if col_name in compare_cols:
                             col_idx = compare_cols.index(col_name) + 3  # +3 for Row#, Type columns
-                            cells_to_highlight.append((src_row, col_idx))
+                            reason = diff_info.get('reason', 'Values differ')
+                            cells_to_highlight.append((src_row, col_idx, reason))
 
                     # Write TARGET row
-                    tgt_values = [row_idx, "TARGET"]
+                    tgt_values = [f"Tgt:{tgt_idx}", "TARGET"]
                     for col in compare_cols:
                         if col in column_mapping:
                             tgt_col = column_mapping[col]
-                            tgt_values.append(safe_value(target_values[row_idx, target_col_idx[tgt_col]]))
+                            if tgt_col in target_col_idx:
+                                tgt_values.append(safe_value(target_values[tgt_idx, target_col_idx[tgt_col]]))
+                            else:
+                                tgt_values.append("COLUMN MISSING")
                         else:
                             tgt_values.append("COLUMN MISSING")
                     ws_comp.append(tgt_values)
                     tgt_row = ws_comp.max_row
 
-                    # Mark cells with differences for highlighting
-                    for col_name in differences.keys():
+                    # Mark cells with differences for highlighting (with reason)
+                    for col_name, diff_info in differences.items():
                         if col_name in compare_cols:
                             col_idx = compare_cols.index(col_name) + 3
-                            cells_to_highlight.append((tgt_row, col_idx))
+                            reason = diff_info.get('reason', 'Values differ')
+                            cells_to_highlight.append((tgt_row, col_idx, reason))
 
-                # Apply highlighting in batch (faster than per-cell)
-                for row_num, col_num in cells_to_highlight:
+                # Apply highlighting in batch with comments explaining the difference
+                from openpyxl.comments import Comment
+                for row_num, col_num, reason in cells_to_highlight:
                     cell = ws_comp.cell(row_num, col_num)
                     cell.fill = YELLOW_FILL
                     cell.font = Font(bold=True)
+                    # Add comment to explain WHY it's highlighted
+                    cell.comment = Comment(f"Difference: {reason}", "Validator")
 
                 ws_comp.append([])
 
@@ -708,7 +1071,7 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
             analysis['source_cols'],
             analysis['target_cols'],
             analysis['exact_matches'],
-            len(analysis['warning_matches']),
+            len(analysis['name_mismatches']),  # NEW: Fuzzy matches
             len(analysis['missing']),
             len(analysis['extra'])
         ])
@@ -723,7 +1086,7 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
         # Color code the cells
         ws_overview.cell(current_row, 4).fill = GREEN_FILL  # Exact match
 
-        if len(analysis['warning_matches']) > 0:
+        if len(analysis['name_mismatches']) > 0:
             ws_overview.cell(current_row, 5).fill = ORANGE_FILL
             ws_overview.cell(current_row, 5).font = Font(bold=True)
 
@@ -758,14 +1121,14 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
     ws_overview.cell(ws_overview.max_row, 1).alignment = Alignment(horizontal="center")
     ws_overview.append([])
 
-    has_warnings = False
+    has_name_mismatches = False
     for analysis in column_analysis:
-        if analysis['warning_matches']:
-            has_warnings = True
+        if analysis['name_mismatches']:
+            has_name_mismatches = True
             break
 
-    if has_warnings:
-        ws_overview.append(["Sheet Name", "Source Column", "Target Column", "Warning Reason"])
+    if has_name_mismatches:
+        ws_overview.append(["Sheet Name", "Source Column", "Target Column", "Similarity"])
         header_row = ws_overview.max_row
         for cell in ws_overview[header_row]:
             cell.fill = HEADER_FILL
@@ -774,9 +1137,9 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
             cell.border = THIN_BORDER
 
         for analysis in column_analysis:
-            if analysis['warning_matches']:
-                for src, tgt, reason in analysis['warning_matches']:
-                    ws_overview.append([analysis['sheet'], src, tgt, reason])
+            if analysis['name_mismatches']:
+                for src, tgt, similarity in analysis['name_mismatches']:
+                    ws_overview.append([analysis['sheet'], src, tgt, f"{similarity:.0%}"])
                     current_row = ws_overview.max_row
                     ws_overview.cell(current_row, 1).fill = YELLOW_FILL
                     ws_overview.cell(current_row, 2).fill = YELLOW_FILL
@@ -789,7 +1152,7 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
 
         # Add clarifying note at the bottom
         ws_overview.append([])
-        ws_overview.append(["✓ IMPORTANT: If all rows show as 'Identical', it means the DATA VALUES match despite column name differences."])
+        ws_overview.append(["OK IMPORTANT: Column names differ but DATA IS STILL COMPARED. These are fuzzy-matched columns (e.g., 'Emp ID' ~= 'EM_ID')."])
         ws_overview.merge_cells(start_row=ws_overview.max_row, start_column=1, end_row=ws_overview.max_row, end_column=4)
         ws_overview.cell(ws_overview.max_row, 1).font = Font(bold=True, italic=True, color="008000", size=11)
         ws_overview.cell(ws_overview.max_row, 1).fill = PatternFill(start_color="E8F5E9", end_color="E8F5E9", fill_type="solid")
@@ -1030,21 +1393,21 @@ def validate_smart(source_file: str, target_file: str, output_name: str,
 
     if total_different > 0:
         action_items.append(f"2. Investigate data transformation logic - {total_different} rows have value mismatches")
-        action_items.append(f"   → Review comparison sheets (*_Cmp) for detailed cell-by-cell differences")
+        action_items.append(f"   -> Review comparison sheets (*_Cmp) for detailed cell-by-cell differences")
 
     if total_extra_rows > 0 or total_missing_rows > 0:
         action_items.append(f"3. Validate source filter conditions and row-level ETL logic")
         if total_extra_rows > 0:
-            action_items.append(f"   → Target has {total_extra_rows} extra rows - check for duplicates")
+            action_items.append(f"   -> Target has {total_extra_rows} extra rows - check for duplicates")
         if total_missing_rows > 0:
-            action_items.append(f"   → Target missing {total_missing_rows} rows - verify data completeness")
+            action_items.append(f"   -> Target missing {total_missing_rows} rows - verify data completeness")
 
     if overall_match_pct < 100 and overall_match_pct >= 95:
         action_items.append(f"4. Review edge cases - {100-overall_match_pct:.1f}% of data has minor differences")
 
     if not action_items:
-        action_items.append("✓ No actions needed - validation passed successfully")
-        action_items.append("✓ Source and target data are identical")
+        action_items.append("OK No actions needed - validation passed successfully")
+        action_items.append("OK Source and target data are identical")
 
     for action in action_items:
         ws_overview.append([action])

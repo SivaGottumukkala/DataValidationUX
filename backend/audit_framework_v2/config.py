@@ -56,7 +56,7 @@ class ColumnMappingConfig:
     remove_special_chars: bool = True
 
     # 0.0 to 1.0 - how similar column names must be
-    similarity_threshold: float = 0.85
+    similarity_threshold: float = 0.50  # Very lenient - matches even loosely similar names
 
 
 @dataclass

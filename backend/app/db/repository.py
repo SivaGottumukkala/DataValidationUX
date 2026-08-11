@@ -44,6 +44,9 @@ class JobRepository:
         pairs_detected = job_data.pop('pairs_detected', None)
         index_report = job_data.pop('index_report', None)
 
+        # Remove fields that don't exist in Job model
+        job_data.pop('config_mode', None)  # config_mode is used during execution but not stored in DB
+
         # Create job
         job = Job(**job_data)
         self.session.add(job)
